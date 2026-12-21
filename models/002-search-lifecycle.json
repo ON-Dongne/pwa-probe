@@ -1,0 +1,160 @@
+{
+  "id": "ondongne-002-search-lifecycle",
+  "title": "002 하단 3탭 · 참여 로그인 시트 · 수색 추적 · 수색 종료 · 해제 즉시 파기 상태 머신",
+  "initial": "public_home_3tabs",
+  "setup": {
+    "initial_path": "/",
+    "clear_auth": true,
+    "geolocation_preset": "seed_yeoksam",
+    "auto_allow_os_permission": true
+  },
+  "states": {
+    "public_home_3tabs": {
+      "description": "비로그인 공개 홈 (하단 3탭 고정)",
+      "url_regex": "^/$",
+      "spec_ref": "002 FR-001, FR-007",
+      "required_ax": [
+        { "role": "link", "name": "홈", "within": { "role": "navigation", "name": "하단 메뉴" }, "min_size": [44, 44] },
+        { "role": "link", "name": "수색 현황", "within": { "role": "navigation", "name": "하단 메뉴" }, "min_size": [44, 44] },
+        { "role": "link", "name": "마이", "within": { "role": "navigation", "name": "하단 메뉴" }, "min_size": [44, 44] }
+      ],
+      "forbidden_ax": [
+        { "role": "link", "name": "제보", "within": { "role": "navigation", "name": "하단 메뉴" }, "severity": "MEDIUM", "spec_ref": "구 4탭 폐기 확인" }
+      ],
+      "on": {
+        "TAP_STATUS_TAB_PUBLIC": {
+          "spec_ref": "002 FR-001 비로그인 수색 현황 열람",
+          "action": { "type": "ax_click", "role": "link", "name": "수색 현황", "within": { "role": "navigation", "name": "하단 메뉴" } },
+          "target": "public_status_view"
+        },
+        "TAP_MY_TAB_UNAUTH": {
+          "spec_ref": "002 FR-002 보호 경로 진입 시 로그인 시트",
+          "action": { "type": "ax_click", "role": "link", "name": "마이", "within": { "role": "navigation", "name": "하단 메뉴" } },
+          "target": "login_sheet_open"
+        }
+      }
+    },
+    "public_status_view": {
+      "description": "비로그인 수색 현황 탭 (/status)",
+      "url_regex": "^/status$",
+      "spec_ref": "002 R3-3",
+      "required_ax": [
+        { "role": "link", "name": "홈", "within": { "role": "navigation", "name": "하단 메뉴" } }
+      ],
+      "on": {
+        "RETURN_HOME_TAB": {
+          "action": { "type": "ax_click", "role": "link", "name": "홈", "within": { "role": "navigation", "name": "하단 메뉴" } },
+          "target": "public_home_3tabs"
+        }
+      }
+    },
+    "login_sheet_open": {
+      "description": "참여 로그인 시트 (개인정보 3대 약속 + 시연용 로그인)",
+      "url_regex": "^/",
+      "spec_ref": "002 FR-002~004, R1, R2",
+      "required_ax": [
+        { "role": "dialog", "name": "참여 로그인 안내" },
+        { "role": "statictext", "name": "수색 진행 중에만", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 1 수집 기간" },
+        { "role": "statictext", "name": "구간별 참여 인원 수로만", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 2 합산" },
+        { "role": "statictext", "name": "원래 이동 기록을 즉시 파기", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 3 파기" },
+        { "role": "button", "name": "시민", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "min_size": [44, 44] }
+      ],
+      "on": {
+        "TAP_DEMO_CITIZEN_LOGIN": {
+          "spec_ref": "002 R1/R2 시험용 시민 로그인 후 1회 복귀",
+          "action": { "type": "ax_click", "role": "button", "name": "시민", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "wait_ms": 450 },
+          "target": "my_authenticated"
+        }
+      }
+    },
+    "my_authenticated": {
+      "description": "시민 로그인 완료 후 마이 화면 1회 복귀",
+      "url_regex": "^/my$",
+      "spec_ref": "002 FR-003, US6",
+      "required_ax": [
+        { "role": "button", "name_contains": "로그아웃", "min_size": [44, 44] }
+      ],
+      "forbidden_ax": [
+        { "role": "dialog", "name": "참여 로그인 안내", "severity": "HIGH", "spec_ref": "002 FR-003 로그인 뒤 시트 닫힘" }
+      ],
+      "on": {
+        "GO_ALERT_DETAIL_FOR_SEARCH": {
+          "action": { "type": "navigate", "path": "/alerts/1" },
+          "target": "detail_ready_to_join"
+        }
+      }
+    },
+    "detail_ready_to_join": {
+      "description": "로그인 상태 실종자 상세 (수색 참여 가능, 진행 중 세션이 남아 있으면 이어하기)",
+      "url_regex": "^/alerts/1$",
+      "spec_ref": "002 US1 R2-6",
+      "required_ax": [
+        { "role": "button", "name_regex": "^수색 (참여|이어)하기$", "min_size": [44, 44] }
+      ],
+      "on": {
+        "START_SEARCH_IMMEDIATELY": {
+          "spec_ref": "002 SC-001 구역 선택 없이 즉시 수색 시작",
+          "action": { "type": "ax_click", "role": "button", "name_regex": "^수색 (참여|이어)하기$", "wait_ms": 500 },
+          "target": "searching_active"
+        }
+      }
+    },
+    "searching_active": {
+      "description": "실시간 수색 기록 중 화면",
+      "url_regex": "^/alerts/1/searching$",
+      "spec_ref": "002 US2 FR-014~018",
+      "required_ax": [
+        { "role": "statictext", "name": "기록 중" },
+        { "role": "link", "name_contains": "112 신고 연결", "min_size": [44, 44] },
+        { "role": "button", "name": "수색 종료", "min_size": [44, 44], "pending_until": ["002:T041"], "spec_ref": "002 US3 T041 종료 버튼은 종료 API와 함께 붙임" }
+      ],
+      "runtime_assertions": {
+        "active_watch_count": 1,
+        "spec_ref": "002 FR-014 watchPosition 활성"
+      },
+      "on": {
+        "FINISH_SEARCH": {
+          "spec_ref": "002 US3 수색 종료 → 수색 현황 복귀",
+          "pending_until": ["002:T040", "002:T041"],
+          "action": { "type": "ax_click", "role": "button", "name": "수색 종료", "wait_ms": 600 },
+          "target": "finished_to_status"
+        },
+        "EMIT_ALERT_RELEASED_DURING_SEARCH": {
+          "spec_ref": "헌법 III & 002 US4 FR-021, SC-003, SC-004",
+          "action": { "type": "dispatch_alert_released", "alert_id": 1, "seed_pending_queue": true },
+          "target": "released_and_purged"
+        }
+      }
+    },
+    "finished_to_status": {
+      "description": "수색 종료 저장 후 수색 현황으로 이동, 수집 중단",
+      "url_regex": "^/status$",
+      "spec_ref": "002 US3 FR-019",
+      "required_ax": [
+        { "role": "link", "name": "수색 현황", "within": { "role": "navigation", "name": "하단 메뉴" } }
+      ],
+      "runtime_assertions": {
+        "active_watch_count": 0,
+        "session_absent_prefix": "ondongne.pendingTracks.",
+        "spec_ref": "002 종료 뒤 위치 감시 중단 + 미전송 큐 비움"
+      }
+    },
+    "released_and_purged": {
+      "description": "경보 해제 수신 직후 수집 중단 및 큐 0건 파기 상태",
+      "url_regex": "^/",
+      "spec_ref": "헌법 III & 002 FR-021",
+      "required_ax": [
+        { "role": "heading", "name": "해당 경보가 종료되었습니다" }
+      ],
+      "forbidden_ax": [
+        { "role": "button", "name": "수색 종료", "spec_ref": "해제 뒤 수색 조작 비노출" },
+        { "role": "statictext", "name": "기록 중", "spec_ref": "해제 뒤 기록 중 표시 비노출" }
+      ],
+      "runtime_assertions": {
+        "active_watch_count": 0,
+        "session_absent_prefix": "ondongne.pendingTracks.",
+        "spec_ref": "002 SC-003 & SC-004 (수집 즉시 중단 + sessionStorage 미전송 큐 0건)"
+      }
+    }
+  }
+}

@@ -1,0 +1,393 @@
+#!/usr/bin/env python
+"""
+ON동네 PWA 하이브리드(CDP + ADB) 버그·성능·접근성 진단 CLI.
+
+레퍼런스:
+  - 토스 TMC25 '케이크(Cake)': CDP Accessibility Tree + 모델 기반 상태 전이(MBT) E2E 탐색
+  - 토스 디바이스 팜 '네뷸라(Nebula)': Appium 없는 초경량 ADB(reverse/forward) + CDP 실기기 직결 & 비식별 로그 검수
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from typing import Any
+
+from ond_probe.adb_bridge import AdbBridge, find_adb_binary
+from ond_probe.android_uiauto import AndroidUIAutomator
+from ond_probe.ax_engine import PureAXEngine
+from ond_probe.config import BACKEND_DIR, DEVICE_PROFILES, FRONTEND_DIR, PROBE_ROOT, SEVERITY_ORDER, Finding
+from ond_probe.mbt_explorer import run_mbt_exploration
+from ond_probe.mbt_runner import DeclarativeMBTRunner
+from ond_probe.mr001_verifier import run_mr001_verification
+from ond_probe.perf_pwa_profiler import run_perf_pwa_audit
+from ond_probe.reporter import save_report
+from ond_probe.session import ManagedFrontendServer, is_url_reachable, open_probe_session
+from ond_probe.smoke_runner import run_smoke_check
+from ond_probe.track_simulator import run_track_simulation
+from ond_probe.ui_a11y_scanner import run_ui_a11y_scan
+
+MODEL_ALIASES: dict[str, str] = {
+    "001": "models/001-citizen-alert.json",
+    "002": "models/002-search-lifecycle.json",
+}
+
+
+def _configure_utf8_stdout() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    import os
+    from pathlib import Path
+    import subprocess
+
+    print("=== ON동네 PWA Probe & 로컬 MR 재현 환경 점검 (Doctor) ===")
+    print(f"1. Frontend 경로      : {FRONTEND_DIR} (exists={FRONTEND_DIR.is_dir()})")
+    print(f"   - node_modules     : {(FRONTEND_DIR / 'node_modules' / '.bin' / 'vite.cmd').is_file()}")
+    fe_env = FRONTEND_DIR / ".env.local"
+    print(f"   - .env.local       : {fe_env.is_file()} (VITE_USE_MOCK=false · VITE_KAKAO_JS_KEY 필요)")
+
+    print(f"2. Backend 경로       : {BACKEND_DIR} (exists={BACKEND_DIR.is_dir()})")
+    be_env = BACKEND_DIR / ".env"
+    print(f"   - .env             : {be_env.is_file()}")
+
+    java_home = os.environ.get("JAVA_HOME", "")
+    jdk21_fallback = Path.home() / ".jdks" / "ms-21.0.12.1"
+    java_ver = subprocess.run(["java", "-version"], capture_output=True, text=True, check=False)
+    first_java_line = ((java_ver.stderr or java_ver.stdout).splitlines() or ["미확인"])[0]
+    print(f"3. Java (기본 PATH)   : {first_java_line} (JAVA_HOME={java_home or '미설정'})")
+    if "1.8." in first_java_line and jdk21_fallback.is_dir():
+        print(f"   [!] 주의: 기본 java가 1.8입니다! Spring Boot 4 실행 전 `$env:JAVA_HOME = '{jdk21_fallback}'` 설정이 필요합니다.")
+
+    docker_proc = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", "Boolean(Get-Process 'Docker Desktop' -ErrorAction SilentlyContinue)"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    docker_check = subprocess.run(["docker", "info"], capture_output=True, text=True, check=False)
+    print(f"4. Docker 엔진 실행중 : {docker_check.returncode == 0} (로컬 PostgreSQL 16 구동용)")
+
+    print(f"5. 대상 URL 연결 상태 : {args.url} (reachable={is_url_reachable(args.url)})")
+
+    adb_bin = find_adb_binary()
+    print(f"6. ADB 실기기 브리지  : {adb_bin or '미설치 (`powershell -File scripts/install-adb.ps1`로 포터블 설치 가능)'}")
+    if adb_bin:
+        bridge = AdbBridge(adb_path=adb_bin, serial=args.serial)
+        devices = bridge.list_devices()
+        if not devices:
+            print("   - 연결된 기기      : 없음 (`--target emulate`로 폰 없이 실행 가능)")
+        else:
+            for d in devices:
+                print(f"   - 연결된 기기      : serial={d.serial} state={d.state} model={d.model}")
+
+    if args.target == "adb" and not adb_bin:
+        print("[!] `--target adb`를 쓰려면 먼저 `powershell -File scripts/install-adb.ps1`를 실행하세요.")
+        return 1
+    return 0
+
+
+def cmd_adb_setup(args: argparse.Namespace) -> int:
+    bridge = AdbBridge(serial=args.serial)
+    info = bridge.setup_pwa_tunnel(open_url=args.url)
+    dev = info["device"]
+    print(f"[OK] 실기기 연결 완료: {dev.serial} ({dev.model})")
+    print(f"  - adb reverse 포트 (Secure Context 활성화): {info['reversed_ports']}")
+    print(f"  - Chrome DevTools 소켓 포워딩: {info['cdp_endpoint']} -> @{info['devtools_socket']}")
+    print(f"  - 모바일 브라우저: {info['browser_version'].get('Browser', '')}")
+    print("\n이제 휴대폰 Chrome에서 HTTPS 배포 전에도 `http://localhost:5173`의 GPS·WakeLock·ServiceWorker가 동작합니다!")
+    return 0
+
+
+def cmd_adb_ui(args: argparse.Namespace) -> int:
+    bridge = AdbBridge(serial=args.serial)
+    uiauto = AndroidUIAutomator(bridge)
+    if args.allow_perm:
+        res = uiauto.handle_os_permission(allow=True)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    if args.deny_perm:
+        res = uiauto.handle_os_permission(allow=False)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    if args.tap_text:
+        res = uiauto.find_and_tap(text_contains=args.tap_text)
+        print(json.dumps({"tapped": res}, ensure_ascii=False, indent=2))
+        return 0 if res else 1
+    nodes = uiauto.dump_pretty()
+    print(json.dumps({"count": len(nodes), "nodes": nodes}, ensure_ascii=False, indent=2))
+    return 0
+
+
+async def _cmd_ax_dump(args: argparse.Namespace) -> int:
+    server_mode = "preview" if getattr(args, "preview", False) else "dev"
+    default_port = 4173 if server_mode == "preview" else 5173
+    target_url = args.url or f"http://localhost:{default_port}"
+    managed_server: ManagedFrontendServer | None = None
+    if not is_url_reachable(target_url) and not args.no_auto_server:
+        managed_server = ManagedFrontendServer(FRONTEND_DIR, mode=server_mode, port=default_port)
+        target_url = managed_server.ensure_running(target_url)
+    try:
+        async with open_probe_session(
+            base_url=target_url,
+            target=args.target,
+            profile_name=args.profile,
+            headless=not args.headed,
+            adb_serial=args.serial,
+        ) as session:
+            route = args.route if args.route.startswith("/") else f"/{args.route}"
+            await session.page.goto(f"{session.base_url}{route}", wait_until="networkidle", timeout=15000)
+            await session.page.wait_for_timeout(350)
+            ax = PureAXEngine(session.cdp)
+            dumped = await ax.dump_pretty(interactive_only=args.interactive_only)
+            print(json.dumps({"url": session.page.url, "count": len(dumped), "ax_nodes": dumped}, ensure_ascii=False, indent=2))
+    finally:
+        if managed_server:
+            managed_server.stop()
+    return 0
+
+
+def _resolve_model_path(spec: str) -> Any:
+    rel = MODEL_ALIASES.get(spec, spec)
+    p = (PROBE_ROOT / rel) if not (PROBE_ROOT / rel).is_absolute() else (PROBE_ROOT / rel)
+    if p.is_file():
+        return p
+    direct = PROBE_ROOT.parent / spec
+    if direct.is_file():
+        return direct
+    from pathlib import Path
+    cand = Path(spec)
+    if cand.is_file():
+        return cand
+    raise FileNotFoundError(f"상태 머신 모델 파일을 찾을 수 없습니다: {spec} (사용 가능 별칭: {list(MODEL_ALIASES.keys())})")
+
+
+async def _run_suites(args: argparse.Namespace) -> int:
+    suite = args.command
+    server_mode = "preview" if getattr(args, "preview", False) else "dev"
+    default_port = 4173 if server_mode == "preview" else 5173
+    target_url = args.url or f"http://localhost:{default_port}"
+
+    managed_server: ManagedFrontendServer | None = None
+    if not is_url_reachable(target_url) and not args.no_auto_server:
+        print(f"[*] `{target_url}` 서버가 꺼져 있어 로컬 frontend({server_mode}) 서버를 자동 기동합니다...")
+        managed_server = ManagedFrontendServer(FRONTEND_DIR, mode=server_mode, port=default_port)
+        target_url = managed_server.ensure_running(target_url)
+
+    all_findings: list[Finding] = []
+    all_metrics: dict[str, Any] = {}
+    mermaid_graph = ""
+    session_meta: dict[str, Any] = {}
+
+    try:
+        async with open_probe_session(
+            base_url=target_url,
+            target=args.target,
+            profile_name=args.profile,
+            headless=not args.headed,
+            adb_serial=args.serial,
+        ) as session:
+            session_meta = {"base_url": target_url, **session.device_meta}
+            print(f"[*] 세션 시작: mode={session.target} url={target_url} ({session.device_meta})")
+
+            if suite == "smoke":
+                print("[Stage 0: Smoke] 현재 활성 라우트 생존성 · 런타임 예외 · 360px 넘침/가림 빠른 점검 중...")
+                f_sm, m_sm = await run_smoke_check(session)
+                all_findings.extend(f_sm)
+                all_metrics.update(m_sm)
+
+            if suite == "model":
+                model_path = _resolve_model_path(args.model_spec)
+                print(f"[CAKE Pure-AXTree MBT] 선언형 상태 머신(`{model_path.name}`) 그래프 엣지 커버리지 실행 중...")
+                runner = DeclarativeMBTRunner(session)
+                f_mod, m_mod, mermaid_graph = await runner.run_model_file(model_path)
+                all_findings.extend(f_mod)
+                all_metrics.update(m_mod)
+
+            if suite == "mr-001":
+                print("[MR-001 Pure-AXTree MBT] `models/001-citizen-alert.json` 선언형 상태 머신 + API 쿼리 계약 검증 중...")
+                runner = DeclarativeMBTRunner(session)
+                f_mod, m_mod, mermaid_graph = await runner.run_model_file(_resolve_model_path("001"))
+                all_findings.extend(f_mod)
+                all_metrics.update(m_mod)
+                # 순수 API 쿼리 파라미터 유효성(radiusKm=99 -> 400, 단독 lat -> 400) 보조 확인
+                api_q = await session.page.evaluate(
+                    """async () => {
+                      try {
+                        const r5 = await fetch('/api/alerts?lat=37.5006&lng=127.0364&radiusKm=5');
+                        const rBad = await fetch('/api/alerts?lat=37.5006&lng=127.0364&radiusKm=99');
+                        const rHalf = await fetch('/api/alerts?lat=37.5006');
+                        return { radius5: r5.status, invalidRadius99: rBad.status, singleLat: rHalf.status };
+                      } catch { return {}; }
+                    }"""
+                )
+                all_metrics["mr001_api_query_validation"] = api_q
+                if api_q and (api_q.get("invalidRadius99") not in (0, 400) or api_q.get("singleLat") not in (0, 400)):
+                    all_findings.append(
+                        Finding(
+                            id="MR001-API-QUERY-400",
+                            category="UI",
+                            severity="MEDIUM",
+                            route="/api/alerts",
+                            title="잘못된 `radiusKm` 또는 단독 `lat` 쿼리에 대해 `400`을 반환하지 않음",
+                            detail=f"응답 코드: {api_q}",
+                            spec_ref="001 FR-014 & contracts/alerts.md",
+                        )
+                    )
+
+            if suite in ("ui", "all"):
+                print("[1/4] 360px 모바일 UI · 44px 터치 · 오버레이 겹침 · CDP 접근성 트리 스캔 중...")
+                f_ui, m_ui = await run_ui_a11y_scan(session)
+                all_findings.extend(f_ui)
+                all_metrics.update(m_ui)
+
+            if suite in ("track", "all"):
+                print("[2/4] 002 수색 GPS 스트림 · Wake Lock · 오프라인 종료 · 해제(원기록 파기) 시뮬레이션 중...")
+                f_tr, m_tr = await run_track_simulation(session)
+                all_findings.extend(f_tr)
+                all_metrics.update(m_tr)
+
+            if suite in ("perf", "all"):
+                print("[3/4] 모바일 4x CPU 성능(LCP/CLS/TBT) · Three.js 루프/누수 · PWA/Workbox 감사 중...")
+                f_pf, m_pf = await run_perf_pwa_audit(session, cpu_throttle_rate=args.cpu_throttle)
+                all_findings.extend(f_pf)
+                all_metrics.update(m_pf)
+
+            if suite in ("explore", "all"):
+                print("[4/4] Cake식 CDP 접근성 트리 상태 전이(MBT) 탐색 퍼징 중...")
+                f_mb, m_mb, mermaid_graph = await run_mbt_exploration(session, max_steps=args.max_steps)
+                all_findings.extend(f_mb)
+                all_metrics.update(m_mb)
+
+            all_findings.extend(session.telemetry.to_findings())
+    finally:
+        if managed_server:
+            managed_server.stop()
+
+    # 중복 ID 제거
+    dedup: dict[str, Finding] = {}
+    for f in all_findings:
+        if f.id not in dedup:
+            dedup[f.id] = f
+    final_findings = sorted(
+        dedup.values(),
+        key=lambda x: (SEVERITY_ORDER.get(x.severity, 99), x.category, x.id),
+    )
+
+    md_path, json_path = save_report(
+        findings=final_findings,
+        metrics=all_metrics,
+        meta=session_meta,
+        mermaid_graph=mermaid_graph,
+    )
+
+    if args.json:
+        print(json_path.read_text(encoding="utf-8"))
+    else:
+        counts = {s: 0 for s in SEVERITY_ORDER}
+        for f in final_findings:
+            counts[f.severity] = counts.get(f.severity, 0) + 1
+        print("\n=== 진단 완료 요약 ===")
+        print(
+            f"CRITICAL={counts['CRITICAL']} | HIGH={counts['HIGH']} | "
+            f"MEDIUM={counts['MEDIUM']} | LOW={counts['LOW']} | INFO={counts['INFO']}"
+        )
+        mm = all_metrics.get("mbt_model")
+        if mm:
+            rc = mm.get("resultCounts", {})
+            print(
+                f"전이 {mm.get('totalTransitions')}개: "
+                + " | ".join(f"{k}={rc.get(k, 0)}" for k in ("PASS", "FAIL", "PENDING", "ERROR", "FLAKY", "BLOCKED"))
+                + f" (상태 {mm.get('verifiedStates')}/{mm.get('totalStates')} 확인, 초기화 {mm.get('resets')}회)"
+            )
+            for tr in mm.get("transitions", []):
+                print(f"    {tr['result']:7s} {tr['from']} --({tr['event']})--> {tr['to']}")
+        for f in final_findings:
+            if f.severity == "INFO" and not args.verbose:
+                continue
+            print(f"  - [{f.severity:8s}] [{f.category:7s}] {f.id}: {f.title} ({f.route})")
+        print(f"\n- Markdown 리포트: {md_path}")
+        print(f"- JSON 리포트    : {json_path}")
+
+    return 1 if any(f.severity == "CRITICAL" for f in final_findings) and args.fail_on_critical else 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="ON동네 PWA 하이브리드(CDP + ADB) 버그·성능·접근성 진단 하네스")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--url", default=None, help="대상 웹/PWA 주소 (기본: dev 5173 / preview 4173)")
+    common.add_argument(
+        "--target",
+        choices=("emulate", "adb"),
+        default="emulate",
+        help="실행 대상: PC CDP 모바일 에뮬레이션(emulate) 또는 USB/무선 안드로이드 실기기(adb)",
+    )
+    common.add_argument(
+        "--profile",
+        choices=tuple(DEVICE_PROFILES.keys()),
+        default="galaxy-s23",
+        help="에뮬레이션 기기 프로필 (기본: galaxy-s23 360x800)",
+    )
+    common.add_argument("--serial", default=None, help="ADB 다중 기기 연결 시 대상 시리얼 번호")
+    common.add_argument("--headed", action="store_true", help="PC 에뮬레이션 시 브라우저 창을 화면에 표시")
+    common.add_argument("--preview", action="store_true", help="프로덕션 빌드(vite preview, SW 활성화) 대상으로 실행")
+    common.add_argument("--no-auto-server", action="store_true", help="로컬 Vite 서버 자동 기동 비활성화")
+    common.add_argument("--cpu-throttle", type=int, default=4, help="성능 계측 시 모바일 CPU 감속 배율 (기본: 4)")
+    common.add_argument("--max-steps", type=int, default=20, help="MBT 상태 전이 탐색 최대 스텝 수 (기본: 20)")
+    common.add_argument("--json", action="store_true", help="표준 출력으로 JSON 리포트 출력 (AI 에이전트 연동용)")
+    common.add_argument("--verbose", action="store_true", help="INFO 등급 항목까지 콘솔에 모두 표시")
+    common.add_argument("--fail-on-critical", action="store_true", help="CRITICAL 이슈 발견 시 종료 코드 1 반환")
+
+    sub = p.add_subparsers(dest="command", required=True)
+    doc = sub.add_parser("doctor", parents=[common], help="로컬 Playwright · Frontend · ADB 연결 상태 점검")
+    doc.set_defaults(url="http://localhost:5173")
+
+    adb_s = sub.add_parser("adb-setup", parents=[common], help="[Nebula] 안드로이드 실기기 adb reverse(Secure Context) + CDP 포워딩")
+    adb_s.set_defaults(url="http://localhost:5173")
+
+    adb_u = sub.add_parser("adb-ui", parents=[common], help="[Nebula] 안드로이드 OS 네이티브 화면(uiautomator) 덤프 및 시스템 권한 팝업 터치")
+    adb_u.add_argument("--allow-perm", action="store_true", help="OS 위치/알림 권한 허용 버튼 자동 탭")
+    adb_u.add_argument("--deny-perm", action="store_true", help="OS 위치/알림 권한 거부 버튼 자동 탭")
+    adb_u.add_argument("--tap-text", default=None, help="지정한 텍스트/설명을 가진 OS 네이티브 버튼 탭")
+
+    ax_d = sub.add_parser("ax-dump", parents=[common], help="[CAKE] 현재 화면의 순수 CDP 접근성 트리(role, name, states, within, size) 추출")
+    ax_d.add_argument("--route", default="/", help="덤프할 화면 경로 (기본: /)")
+    ax_d.add_argument("--interactive-only", action="store_true", help="조작 가능한 컨트롤 노드만 출력")
+
+    mod_p = sub.add_parser("model", parents=[common], help="[CAKE] CSS 셀렉터 0% 선언형 JSON 상태 머신(MBT) 엣지 커버리지 실행")
+    mod_p.add_argument("model_spec", nargs="?", default="001", help="모델 별칭(001, 002) 또는 models/*.json 경로")
+
+    sub.add_parser("smoke", parents=[common], help="[Stage 0] 미구현 경고 없이 현재 화면 에러·빈화면·360px 깨짐만 5초 스모크 체크")
+    sub.add_parser("mr-001", parents=[common], help="[MR 리뷰] 001 선언형 접근성 상태 머신(models/001-citizen-alert.json) + 3D 캡처")
+    sub.add_parser("ui", parents=[common], help="[Stage 1] 360px 레이아웃·44px 터치·겹침·CDP 접근성 트리 전수 스캔")
+    sub.add_parser("perf", parents=[common], help="[Stage 1] 모바일 LCP/CLS/TBT·Three.js 유휴 루프/메모리 누수·PWA/SW 감사")
+    sub.add_parser("track", parents=[common], help="[Stage 2] 002 수색 GPS·오프라인 종료·경보 해제 원기록 파기 시뮬레이션")
+    sub.add_parser("explore", parents=[common], help="[Stage 3] Cake식 접근성 트리 기반 상태 전이(MBT) 탐색 퍼저")
+    sub.add_parser("all", parents=[common], help="[전체 통합] Stage 1~3 전체 진단 실행 및 Markdown/JSON 리포트 생성")
+    return p
+
+
+def main() -> int:
+    _configure_utf8_stdout()
+    parser = build_parser()
+    args = parser.parse_args()
+    if args.command == "doctor":
+        return cmd_doctor(args)
+    if args.command == "adb-setup":
+        return cmd_adb_setup(args)
+    if args.command == "adb-ui":
+        return cmd_adb_ui(args)
+    if args.command == "ax-dump":
+        return asyncio.run(_cmd_ax_dump(args))
+    return asyncio.run(_run_suites(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

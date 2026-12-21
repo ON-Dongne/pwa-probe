@@ -1,0 +1,8 @@
+# 로컬에서 내려받는 adb 바이너리 (scripts/install-adb.ps1)
+.tools/
+# 실행할 때마다 새로 만드는 리포트·스크린샷
+reports/
+# MR 재현용 임시 worktree (scripts/setup-review-worktree.ps1)
+.worktrees/
+__pycache__/
+*.pyc

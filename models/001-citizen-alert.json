@@ -1,0 +1,230 @@
+{
+  "id": "ondongne-001-citizen-alert",
+  "title": "001 시민 경보 조회 · 지도 핀(T075) · 상세 3D(앞/옆/뒤) · 404/늦은 응답 차단 상태 머신",
+  "initial": "home_nearby",
+  "setup": {
+    "initial_path": "/",
+    "clear_auth": true,
+    "geolocation_preset": "seed_yeoksam",
+    "auto_allow_os_permission": true
+  },
+  "states": {
+    "home_nearby": {
+      "description": "시드 2km 반경 내 비로그인 홈",
+      "url_regex": "^/$",
+      "spec_ref": "001 US1 R1 (FR-012~014)",
+      "required_ax": [
+        { "role": "statictext", "name_contains": "TEST", "spec_ref": "001 FR-004 TEST 표시" },
+        { "role": "statictext", "name_regex": "\\d+(\\.\\d+)?\\s*km", "spec_ref": "001 FR-013 거리 표시" },
+        { "role": "link", "name_contains": "모의 경보", "min_size": [44, 44], "spec_ref": "001 FR-004 카드 TEST 배지(aria-label 모의 경보)" },
+        { "role": "button", "name_contains": "상세 보기", "min_size": [44, 44], "spec_ref": "001 US2 T075 지도 핀 44px·낭독 이름" }
+      ],
+      "on": {
+        "TAP_MAP_PIN": {
+          "spec_ref": "001 US2 T075 (지도 핀 44px 버튼 클릭 -> 상세 이동)",
+          "action": { "type": "ax_click", "role": "button", "name_contains": "상세 보기" },
+          "target": "alert_detail_front"
+        },
+        "TAP_ALERT_CARD": {
+          "spec_ref": "001 US1 R1-4 (카드 클릭 -> 상세 이동)",
+          "action": { "type": "ax_click", "role": "link", "name_contains": "모의 경보" },
+          "target": "alert_detail_front"
+        },
+        "MOVE_30KM_OUTSIDE_RADIUS": {
+          "spec_ref": "001 US1 R2-4 (반경 밖 빈 상태 안내)",
+          "action": { "type": "set_geolocation", "preset": "far_30km", "reload": true, "path": "/" },
+          "target": "home_empty_far"
+        },
+        "OPEN_NONEXISTENT_ALERT_99999": {
+          "spec_ref": "001 US3 R4-2 (없는/해제 경보 404 종료 안내)",
+          "action": { "type": "navigate", "path": "/alerts/99999" },
+          "target": "alert_not_found_404"
+        }
+      }
+    },
+    "alert_detail_front": {
+      "description": "경보 상세 (3D 앞면 기본)",
+      "url_regex": "^/alerts/\\d+$",
+      "spec_ref": "001 US2 R3 (FR-015~017, 헌법 II)",
+      "required_ax": [
+        { "role": "heading", "name": "실종자 상세" },
+        { "role": "image", "name": "실종자 사진" },
+        { "role": "statictext", "name_contains": "참고용 착의 모델", "spec_ref": "헌법 II & 001 T042" },
+        { "role": "statictext", "name_contains": "얼굴 비재현", "spec_ref": "헌법 II & 001 T042" },
+        { "role": "statictext", "name_contains": "TEST · 모의 발령", "spec_ref": "001 T038/T045 출처" },
+        {
+          "role": "button",
+          "name": "앞",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": true },
+          "min_size": [44, 44],
+          "spec_ref": "001 T042 3D 앞 시점 활성 & 44px"
+        },
+        {
+          "role": "button",
+          "name": "옆",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": false },
+          "min_size": [44, 44]
+        },
+        {
+          "role": "button",
+          "name": "뒤",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": false },
+          "min_size": [44, 44]
+        }
+      ],
+      "http_assertions": [
+        {
+          "path_regex": "^/api/alerts/\\d+$",
+          "header_contains": { "cache-control": "no-store" },
+          "spec_ref": "001 US2 T040 no-store"
+        }
+      ],
+      "screenshot_node": {
+        "role": "group",
+        "name": "보는 방향",
+        "capture_parent_steps": 1,
+        "filename": "mbt-001-3d-front.png"
+      },
+      "on": {
+        "TURN_3D_SIDE": {
+          "spec_ref": "001 T042 옆면 전환",
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "옆",
+            "within": { "role": "group", "name": "보는 방향" },
+            "wait_ms": 180
+          },
+          "target": "alert_detail_side"
+        },
+        "TAP_BACK_TO_HOME": {
+          "spec_ref": "상세 -> 홈 복귀",
+          "action": { "type": "ax_click", "role": "link", "name_contains": "뒤로" },
+          "target": "home_nearby"
+        }
+      }
+    },
+    "alert_detail_side": {
+      "description": "경보 상세 (3D 옆면)",
+      "url_regex": "^/alerts/\\d+$",
+      "spec_ref": "001 US2 R3-2",
+      "required_ax": [
+        {
+          "role": "button",
+          "name": "옆",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": true }
+        },
+        {
+          "role": "button",
+          "name": "앞",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": false }
+        }
+      ],
+      "screenshot_node": {
+        "role": "group",
+        "name": "보는 방향",
+        "capture_parent_steps": 1,
+        "filename": "mbt-001-3d-side.png"
+      },
+      "on": {
+        "TURN_3D_BACK": {
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "뒤",
+            "within": { "role": "group", "name": "보는 방향" },
+            "wait_ms": 180
+          },
+          "target": "alert_detail_back"
+        }
+      }
+    },
+    "alert_detail_back": {
+      "description": "경보 상세 (3D 뒷면)",
+      "url_regex": "^/alerts/\\d+$",
+      "spec_ref": "001 US2 R3-2",
+      "required_ax": [
+        {
+          "role": "button",
+          "name": "뒤",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": true }
+        }
+      ],
+      "screenshot_node": {
+        "role": "group",
+        "name": "보는 방향",
+        "capture_parent_steps": 1,
+        "filename": "mbt-001-3d-back.png"
+      },
+      "on": {
+        "TURN_3D_FRONT": {
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "앞",
+            "within": { "role": "group", "name": "보는 방향" },
+            "wait_ms": 180
+          },
+          "target": "alert_detail_front"
+        }
+      }
+    },
+    "home_empty_far": {
+      "description": "반경 30km 밖 빈 홈 안내",
+      "url_regex": "^/$",
+      "spec_ref": "001 US1 R2-4",
+      "required_ax": [
+        { "role": "statictext", "name_contains": "진행 중인 경보가 없" }
+      ],
+      "forbidden_ax": [
+        { "role": "link", "name_contains": "TEST", "severity": "HIGH", "spec_ref": "반경 밖 경보 노출 금지" }
+      ],
+      "on": {
+        "RETURN_TO_SEED_LOCATION": {
+          "action": { "type": "set_geolocation", "preset": "seed_yeoksam", "reload": true, "path": "/" },
+          "target": "home_nearby"
+        }
+      }
+    },
+    "alert_not_found_404": {
+      "description": "해제/없는 경보 종료 안내 (식별정보 0건)",
+      "url_regex": "^/alerts/99999$",
+      "spec_ref": "001 US3 R4-2 (FR-019)",
+      "required_ax": [
+        { "role": "statictext", "name_contains": "종료되었거나 없는 경보" }
+      ],
+      "forbidden_ax": [
+        { "role": "image", "name": "실종자 사진", "spec_ref": "헌법 III 해제/부재 시 사진 비노출" },
+        { "role": "group", "name": "보는 방향", "spec_ref": "헌법 III 해제/부재 시 3D 비노출" }
+      ],
+      "on": {
+        "STALE_LIST_RACE_TO_HOME": {
+          "spec_ref": "001 US3 R4-4 (FR-020 늦은 목록 응답 복원 차단)",
+          "severity": "MEDIUM",
+          "action": { "type": "stale_alert_list_race", "stale_alert_id": 99998 },
+          "target": "home_after_stale_race"
+        }
+      }
+    },
+    "home_after_stale_race": {
+      "description": "404 확인 후 늦은 목록 응답 수신 시 홈",
+      "url_regex": "^/$",
+      "spec_ref": "001 US3 FR-020 (T047~T049)",
+      "pending_until": ["001:T047", "001:T048"],
+      "forbidden_ax": [
+        {
+          "role": "statictext",
+          "name_contains": "늦은응답검증99998",
+          "severity": "MEDIUM",
+          "spec_ref": "001 US3 R4-4 (종료 확인된 경보는 늦은 목록 응답에서도 필터링)"
+        }
+      ]
+    }
+  }
+}
