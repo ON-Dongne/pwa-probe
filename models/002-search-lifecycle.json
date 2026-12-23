@@ -73,12 +73,12 @@
         { "role": "statictext", "name_contains": "수색하는 동안에만 위치를 기록해요", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 1 수집 기간" },
         { "role": "statictext", "name_contains": "지나간 인원수만 보여요", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 2 합산" },
         { "role": "statictext", "name_contains": "해제되면 이동 기록을 지워요", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 3 파기" },
-        { "role": "button", "name": "시민 1로 시작하기", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "min_size": [44, 44] }
+        { "role": "button", "name": "시민", "within": { "role": "group", "name": "시연용 로그인" }, "min_size": [44, 44] }
       ],
       "on": {
         "TAP_DEMO_CITIZEN_LOGIN": {
           "spec_ref": "002 R1/R2 시험용 시민 로그인 후 1회 복귀",
-          "action": { "type": "ax_click", "role": "button", "name": "시민 1로 시작하기", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "wait_ms": 450 },
+          "action": { "type": "ax_click", "role": "button", "name": "시민", "within": { "role": "group", "name": "시연용 로그인" }, "wait_ms": 450 },
           "target": "my_authenticated"
         }
       }

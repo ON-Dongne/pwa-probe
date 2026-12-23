@@ -245,12 +245,14 @@ class DeclarativeMBTRunner:
         page = self.session.page
         spec_default = state_def.get("spec_ref", f"MBT Model `{model_id}` state `{state_name}`")
 
-        # 비동기 렌더링 안정화 폴링 (최대 1.5초 동안 첫 required_ax가 나타날 때까지 대기)
+        # 비동기 렌더링 안정화 폴링: required_ax가 모두 나타날 때까지 기다린다.
+        # 지도 핀처럼 늦게 뜨는 요소가 있어 첫 요소만 보면 느린 기기(에뮬레이터)에서 가끔 놓친다
         req_ax_list: list[dict[str, Any]] = state_def.get("required_ax") or []
         if req_ax_list:
-            deadline = time.time() + 1.6
+            deadline = time.time() + (8.0 if self.session.target == "adb" else 1.6)
             while time.time() < deadline:
-                if await self.ax.query_all(req_ax_list[0]):
+                snap = await self.ax.snapshot()
+                if all(any(n.matches(q) for n in snap) for q in req_ax_list):
                     break
                 await page.wait_for_timeout(120)
 

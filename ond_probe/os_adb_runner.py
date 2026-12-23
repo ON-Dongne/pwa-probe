@@ -114,11 +114,13 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
             await ax.click({"role": "button", "name": "로그인하기"})
             await page.wait_for_timeout(350)
         if await ax.query_all({"role": "dialog", "name": "참여 로그인 안내"}):
+            # 시연용 로그인 묶음은 서버 설정(/api/auth/config)을 받은 뒤에 그려진다
+            await ax.wait_for({"role": "button", "name": "시민", "within": {"role": "group", "name": "시연용 로그인"}})
             await ax.click(
                 {
                     "role": "button",
-                    "name": "시민 1로 시작하기",
-                    "within": {"role": "dialog", "name": "참여 로그인 안내"},
+                    "name": "시민",
+                    "within": {"role": "group", "name": "시연용 로그인"},
                 }
             )
             await page.wait_for_timeout(600)
@@ -419,7 +421,17 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
         adb.set_network(True)
         adb.add_reverse_ports(reverse_ports)
 
-    await page.wait_for_timeout(1000)
+    # 와이파이가 다시 붙고 서버에 닿을 때까지 기다린다 (에뮬레이터는 몇 초 걸린다)
+    reconnect_deadline = time.time() + 15.0
+    while time.time() < reconnect_deadline:
+        reachable = await page.evaluate(
+            """async () => { try { const r = await fetch('/api/auth/config', { cache: 'no-store' }); return r.ok; }
+                             catch { return false; } }"""
+        )
+        if reachable:
+            break
+        await page.wait_for_timeout(500)
+    await page.wait_for_timeout(300)
 
     if offline_retry_shown:
         try:

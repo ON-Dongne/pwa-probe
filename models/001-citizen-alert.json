@@ -103,7 +103,7 @@
         },
         "TAP_BACK_TO_HOME": {
           "spec_ref": "상세 -> 홈 복귀",
-          "action": { "type": "ax_click", "role": "link", "name_contains": "뒤로" },
+          "action": { "type": "ax_click", "role": "button", "name": "뒤로" },
           "target": "home_nearby"
         }
       }

@@ -10,6 +10,7 @@ import base64
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
+import time
 from typing import Any
 
 from playwright.async_api import CDPSession
@@ -214,6 +215,15 @@ class PureAXEngine:
     async def query_all(self, query: dict[str, Any]) -> list[AXNodeInfo]:
         nodes = await self.snapshot()
         return [n for n in nodes if n.matches(query)]
+
+    async def wait_for(self, query: dict[str, Any], *, timeout_ms: int = 8000, interval_ms: int = 200) -> list[AXNodeInfo]:
+        """요소가 나타날 때까지 기다린다. 끝내 없으면 빈 목록을 돌려준다."""
+        deadline = time.time() + timeout_ms / 1000
+        while True:
+            matches = await self.query_all(query)
+            if matches or time.time() >= deadline:
+                return matches
+            await self.session.page.wait_for_timeout(interval_ms)
 
     async def get_box(self, node: AXNodeInfo, *, scroll_into_view: bool = False) -> AXBox | None:
         if node.backend_dom_node_id is None:
