@@ -3,7 +3,7 @@
 
 Android Studio나 관리자 권한 없이 `pwa-probe/.tools/android-sdk` 및 `.tools/avd` 아래의
 포터블 에뮬레이터(`emulator-5554`)를 필요한 순간에만 헤드리스로 부팅하고,
-OS 레벨 검증이 끝나면 에뮬레이터와 `adb.exe` 데몬까지 완전히 종료(Zero-Background)한다.
+OS 레벨 검증이 끝나면 에뮬레이터와 `adb` 데몬까지 완전히 종료(Zero-Background)한다.
 """
 from __future__ import annotations
 
@@ -15,6 +15,15 @@ from typing import Any
 
 from .adb_bridge import AdbBridge, find_adb_binary
 from .config import LOCAL_TOOLS_DIR
+from .platform_util import (
+    DEFAULT_EMU_GPU,
+    INSTALL_EMULATOR_HINT,
+    count_android_processes,
+    default_sdk_candidates,
+    exe,
+    kill_tree,
+    popen_group_kwargs,
+)
 
 DEFAULT_AVD_NAME = "ondongne_api34"
 DEFAULT_EMULATOR_PORT = 5554
@@ -27,14 +36,8 @@ def find_sdk_root() -> Path | None:
         if val and Path(val).is_dir():
             return Path(val)
 
-    local_appdata = Path(os.environ.get("LOCALAPPDATA", ""))
-    candidates = [
-        LOCAL_TOOLS_DIR / "android-sdk",
-        local_appdata / "Android" / "Sdk",
-        Path("C:/Android"),
-    ]
-    for c in candidates:
-        if (c / "emulator" / "emulator.exe").is_file() or (c / "cmdline-tools").is_dir():
+    for c in default_sdk_candidates(LOCAL_TOOLS_DIR):
+        if exe(c / "emulator" / "emulator").is_file() or (c / "cmdline-tools").is_dir():
             return c
     return None
 
@@ -55,9 +58,9 @@ def find_avd_home() -> Path:
 def find_emulator_binary() -> str | None:
     sdk = find_sdk_root()
     if sdk:
-        exe = sdk / "emulator" / "emulator.exe"
-        if exe.is_file():
-            return str(exe)
+        binary = exe(sdk / "emulator" / "emulator")
+        if binary.is_file():
+            return str(binary)
     return None
 
 
@@ -80,7 +83,7 @@ def build_android_env() -> dict[str, str]:
     env["ANDROID_AVD_HOME"] = str(avd_home)
 
     if prepend_paths:
-        env["PATH"] = ";".join(prepend_paths) + ";" + env.get("PATH", "")
+        env["PATH"] = os.pathsep.join(prepend_paths) + os.pathsep + env.get("PATH", "")
     return env
 
 
@@ -122,7 +125,7 @@ class ManagedAndroidEmulator:
         adb_bin = find_adb_binary()
         if not adb_bin:
             raise RuntimeError(
-                "adb.exe를 찾을 수 없습니다. 먼저 `powershell -ExecutionPolicy Bypass -File scripts/install-emulator.ps1`를 실행하세요."
+                f"adb를 찾을 수 없습니다. 먼저 {INSTALL_EMULATOR_HINT}를 실행하세요."
             )
         adb = AdbBridge(adb_path=adb_bin, serial=self.serial)
 
@@ -138,7 +141,7 @@ class ManagedAndroidEmulator:
         if not emu_exe:
             raise RuntimeError(
                 "포터블 Android Emulator가 설치되어 있지 않습니다. "
-                "`powershell -ExecutionPolicy Bypass -File scripts/install-emulator.ps1`로 설치하세요."
+                f"{INSTALL_EMULATOR_HINT}로 설치하세요."
             )
 
         avds = list_avds()
@@ -148,7 +151,7 @@ class ManagedAndroidEmulator:
             else:
                 raise RuntimeError(
                     f"생성된 AVD(`{self.avd_name}`)가 없습니다. "
-                    "`powershell -ExecutionPolicy Bypass -File scripts/install-emulator.ps1`를 실행하세요."
+                    f"{INSTALL_EMULATOR_HINT}를 실행하세요."
                 )
 
         cmd = [
@@ -160,7 +163,7 @@ class ManagedAndroidEmulator:
             "-no-audio",
             "-no-boot-anim",
             "-gpu",
-            "swiftshader_indirect",
+            os.environ.get("OND_PROBE_EMU_GPU", DEFAULT_EMU_GPU),
             "-no-snapshot-save",
         ]
         if self.headless:
@@ -173,6 +176,7 @@ class ManagedAndroidEmulator:
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            **popen_group_kwargs(),
         )
         self._started_by_us = True
 
@@ -207,7 +211,11 @@ class ManagedAndroidEmulator:
         s = self.serial
         # userdebug 이미지에서는 root 권한으로 command-line 파일을 확실히 읽게 한다 (user 이미지면 무시됨)
         adb._run(["root"], serial=s, timeout=6.0)
-        time.sleep(0.5)
+        # root로 기기 안 adbd가 다시 뜨는 동안 잠깐 목록에서 빠진다. 다시 붙을 때까지 기다린다
+        adb._run(["wait-for-device"], serial=s, timeout=20.0)
+        deadline = time.time() + 20.0
+        while time.time() < deadline and not any(d.serial == s and d.state == "device" for d in adb.list_devices()):
+            time.sleep(0.5)
 
         for scale_key in (
             "window_animation_scale",
@@ -239,11 +247,7 @@ class ManagedAndroidEmulator:
             except subprocess.TimeoutExpired:
                 pass
             if self._proc.poll() is None:
-                subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(self._proc.pid)],
-                    capture_output=True,
-                    check=False,
-                )
+                kill_tree(self._proc)
                 try:
                     self._proc.wait(timeout=5.0)
                 except subprocess.TimeoutExpired:
@@ -261,20 +265,9 @@ class ManagedAndroidEmulator:
         if kill_adb_server and adb_bin:
             time.sleep(0.5)
             subprocess.run([adb_bin, "kill-server"], capture_output=True, timeout=8.0, check=False)
-            # Windows에서 qemu/emulator 및 adb 자식 프로세스가 완전히 내려갈 때까지 짧게 확인
+            # qemu/emulator 및 adb 자식 프로세스가 완전히 내려갈 때까지 짧게 확인
             cleanup_deadline = time.time() + 8.0
             while time.time() < cleanup_deadline:
-                chk = subprocess.run(
-                    [
-                        "powershell",
-                        "-NoProfile",
-                        "-Command",
-                        "@(Get-Process adb*, qemu*, emulator* -ErrorAction SilentlyContinue).Count",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if (chk.stdout or "").strip() == "0":
+                if count_android_processes() == 0:
                     break
                 time.sleep(0.6)

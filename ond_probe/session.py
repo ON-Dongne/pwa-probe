@@ -12,6 +12,7 @@ import urllib.request
 from playwright.async_api import Browser, BrowserContext, CDPSession, Page, async_playwright
 
 from .adb_bridge import AdbBridge
+from .platform_util import IS_WINDOWS, kill_tree, popen_group_kwargs, shell_cmd
 from .config import (
     DEVICE_PROFILES,
     FRONTEND_DIR,
@@ -23,20 +24,29 @@ from .config import (
 
 def _find_fallback_chrome_executable() -> str | None:
     """Playwright 기본 바이너리 버전 불일치 시 로컬 ms-playwright 또는 Chrome 실행 파일을 찾는다."""
-    local_appdata = Path(os.environ.get("LOCALAPPDATA", ""))
-    ms_pw = local_appdata / "ms-playwright"
+    if IS_WINDOWS:
+        ms_pw = Path(os.environ.get("LOCALAPPDATA", "")) / "ms-playwright"
+        pattern = "chromium-*/chrome-win64/chrome.exe"
+        installed = (
+            Path("C:/Program Files/Google/Chrome/Application/chrome.exe"),
+            Path("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"),
+        )
+    else:
+        ms_pw = Path.home() / "Library" / "Caches" / "ms-playwright"
+        pattern = "chromium-*/chrome-mac*/*.app/Contents/MacOS/*"
+        installed = (
+            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+        )
     if ms_pw.is_dir():
         chromes = sorted(
-            ms_pw.glob("chromium-*/chrome-win64/chrome.exe"),
-            key=lambda p: p.parent.parent.name,
+            (c for c in ms_pw.glob(pattern) if c.is_file()),
+            key=lambda c: next(part for part in c.parts if part.startswith("chromium-")),
             reverse=True,
         )
         if chromes:
             return str(chromes[0])
-    for candidate in (
-        Path("C:/Program Files/Google/Chrome/Application/chrome.exe"),
-        Path("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"),
-    ):
+    for candidate in installed:
         if candidate.is_file():
             return str(candidate)
     return None
@@ -79,14 +89,14 @@ class ManagedFrontendServer:
 
         if not (self.frontend_dir / "node_modules").is_dir():
             raise RuntimeError(
-                f"`{self.frontend_dir / 'node_modules'}`가 없습니다. 먼저 frontend에서 `cmd /c npm install`을 실행하세요."
+                f"`{self.frontend_dir / 'node_modules'}`가 없습니다. 먼저 frontend에서 `npm install`을 실행하세요."
             )
 
         if self.mode == "preview":
             dist_dir = self.frontend_dir / "dist"
             if not dist_dir.is_dir():
                 build = subprocess.run(
-                    ["cmd", "/c", "npm", "run", "build"],
+                    shell_cmd(["npm", "run", "build"]),
                     cwd=str(self.frontend_dir),
                     capture_output=True,
                     text=True,
@@ -96,15 +106,16 @@ class ManagedFrontendServer:
                 )
                 if build.returncode != 0:
                     raise RuntimeError(f"`npm run build` 실패:\n{build.stdout}\n{build.stderr}")
-            cmd = ["cmd", "/c", "npx", "vite", "preview", "--host", "--port", str(self.port), "--strictPort"]
+            cmd = shell_cmd(["npx", "vite", "preview", "--host", "--port", str(self.port), "--strictPort"])
         else:
-            cmd = ["cmd", "/c", "npx", "vite", "--host", "--port", str(self.port), "--strictPort"]
+            cmd = shell_cmd(["npx", "vite", "--host", "--port", str(self.port), "--strictPort"])
 
         self._proc = subprocess.Popen(
             cmd,
             cwd=str(self.frontend_dir),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            **popen_group_kwargs(),
         )
 
         deadline = time.time() + 20.0
@@ -119,12 +130,8 @@ class ManagedFrontendServer:
         raise RuntimeError(f"Vite {self.mode} 서버({self.base_url}) 시작 시간 초과 (20s).")
 
     def stop(self) -> None:
-        if self._proc and self._proc.poll() is None:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(self._proc.pid)],
-                capture_output=True,
-                check=False,
-            )
+        if self._proc:
+            kill_tree(self._proc)
         self._proc = None
 
 

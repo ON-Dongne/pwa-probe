@@ -134,3 +134,27 @@ MSYS_NO_PATHCONV=1 python probe.py model 001 --url http://localhost:5173 --no-au
 MSYS_NO_PATHCONV=1 python probe.py model 002 --url http://localhost:5173 --no-auto-server
 MSYS_NO_PATHCONV=1 python probe.py os-e2e --url http://localhost:5173 --no-auto-server --auto-emulator --cleanup-adb
 ```
+
+## 5. 맥에서 돌리기 (애플 실리콘)
+
+실행 파일 이름, 프로세스 종료, 서버 자동 기동은 `ond_probe/platform_util.py`가 OS에 맞게 고릅니다. 윈도우 명령은 위 절과 같습니다.
+
+```bash
+# 1) DB, 백엔드, 프론트 (Docker는 OrbStack을 먼저 켭니다. gradlew는 실행 권한이 없어 bash로 부릅니다)
+cd ../backend && docker compose up -d db
+JAVA_HOME=$(/usr/libexec/java_home -v 21) bash ./gradlew bootRun
+cd ../frontend && npx vite --port 5173 --strictPort
+
+# 2) Python 환경 (Playwright, Pillow만 필요. 3.11 이상)
+uv run --python 3.12 --with playwright --with pillow python probe.py doctor
+
+# 3) Tier 1
+uv run --python 3.12 --with playwright --with pillow python probe.py model 001 --url http://localhost:5173 --no-auto-server
+
+# 4) Tier 2: 최초 1회 에뮬레이터 설치 (.tools 아래 약 6GB, arm64 이미지)
+bash scripts/install-emulator.sh
+uv run --python 3.12 --with playwright --with pillow python probe.py os-e2e --url http://localhost:5173 --no-auto-server --auto-emulator --cleanup-adb
+```
+
+- 맥에서는 에뮬레이터를 맥 GPU(`-gpu host`)로 띄웁니다. 소프트웨어 그래픽(`swiftshader_indirect`)에서는 three.js의 WebGL 화면이 끊겨 크롬이 WebGL을 막고, 상세 화면이 3D 대신 평면 그림으로 바뀌어 001의 보는 방향 검사가 실패합니다. 다른 방식으로 바꾸려면 `OND_PROBE_EMU_GPU`를 지정합니다.
+- 프론트를 이미 띄워 두었다면 `--no-auto-server`를 붙입니다. 같은 프로젝트의 Vite 개발 서버는 하나만 뜰 수 있습니다.

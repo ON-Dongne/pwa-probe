@@ -10,6 +10,7 @@ import time
 import urllib.request
 
 from .config import LOCAL_TOOLS_DIR
+from .platform_util import INSTALL_ADB_HINT, IS_WINDOWS, default_sdk_candidates, exe
 
 
 @dataclass
@@ -22,7 +23,7 @@ class AdbDevice:
 
 
 def find_adb_binary() -> str | None:
-    """설치된 adb.exe를 PATH, 로컬 .tools(android-sdk, platform-tools), Android SDK, WinGet 경로에서 찾는다."""
+    """설치된 adb를 PATH, 로컬 .tools(android-sdk, platform-tools), Android SDK, WinGet 경로에서 찾는다."""
     env_adb = os.environ.get("ADB_PATH")
     if env_adb and Path(env_adb).is_file():
         return env_adb
@@ -31,17 +32,13 @@ def find_adb_binary() -> str | None:
     if which:
         return which
 
-    local_appdata = Path(os.environ.get("LOCALAPPDATA", ""))
-    candidates = [
-        LOCAL_TOOLS_DIR / "android-sdk" / "platform-tools" / "adb.exe",
-        LOCAL_TOOLS_DIR / "platform-tools" / "adb.exe",
-        local_appdata / "Android" / "Sdk" / "platform-tools" / "adb.exe",
-        Path("C:/Android/platform-tools/adb.exe"),
-    ]
-    winget_dir = local_appdata / "Microsoft" / "WinGet" / "Packages"
-    if winget_dir.is_dir():
-        for pkg in winget_dir.glob("Google.PlatformTools*"):
-            candidates.append(pkg / "platform-tools" / "adb.exe")
+    candidates = [exe(sdk / "platform-tools" / "adb") for sdk in default_sdk_candidates(LOCAL_TOOLS_DIR)]
+    candidates.insert(1, exe(LOCAL_TOOLS_DIR / "platform-tools" / "adb"))
+    if IS_WINDOWS:
+        winget_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
+        if winget_dir.is_dir():
+            for pkg in winget_dir.glob("Google.PlatformTools*"):
+                candidates.append(pkg / "platform-tools" / "adb.exe")
 
     for c in candidates:
         if c.is_file():
@@ -65,7 +62,7 @@ class AdbBridge:
     ) -> subprocess.CompletedProcess:
         if not self.adb_path:
             raise RuntimeError(
-                "adb 실행 파일을 찾을 수 없습니다. `powershell -File scripts/install-adb.ps1`로 설치하세요."
+                f"adb 실행 파일을 찾을 수 없습니다. {INSTALL_ADB_HINT}로 설치하세요."
             )
         cmd = [self.adb_path]
         target_serial = serial if serial is not None else self.serial

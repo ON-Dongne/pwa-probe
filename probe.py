@@ -62,9 +62,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     from pathlib import Path
     import subprocess
 
+    from ond_probe.platform_util import INSTALL_ADB_HINT, INSTALL_EMULATOR_HINT
+
     print("=== ON동네 PWA Probe 2-Tier 환경 점검 (Doctor) ===")
     print(f"1. Frontend 경로      : {FRONTEND_DIR} (exists={FRONTEND_DIR.is_dir()})")
-    print(f"   - node_modules     : {(FRONTEND_DIR / 'node_modules' / '.bin' / 'vite.cmd').is_file()}")
+    print(f"   - node_modules     : {(FRONTEND_DIR / 'node_modules' / '.bin' / ('vite.cmd' if os.name == 'nt' else 'vite')).is_file()}")
     fe_env = FRONTEND_DIR / ".env.local"
     print(f"   - .env.local       : {fe_env.is_file()} (VITE_USE_MOCK=false, VITE_KAKAO_JS_KEY 필요)")
 
@@ -86,7 +88,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"5. 대상 URL 연결 상태 : {args.url} (reachable={is_url_reachable(args.url)})")
 
     adb_bin = find_adb_binary()
-    print(f"6. ADB 브리지         : {adb_bin or '미설치 (`powershell -File scripts/install-adb.ps1`)'}")
+    print(f"6. ADB 브리지         : {adb_bin or f'미설치 ({INSTALL_ADB_HINT})'}")
     if adb_bin:
         bridge = AdbBridge(adb_path=adb_bin, serial=args.serial)
         devices = bridge.list_devices()
@@ -100,11 +102,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     emu_bin = find_emulator_binary()
     avds = list_avds() if emu_bin else []
-    print(f"7. 포터블 에뮬레이터  : {emu_bin or '미설치 (`powershell -File scripts/install-emulator.ps1`)'}")
+    print(f"7. 포터블 에뮬레이터  : {emu_bin or f'미설치 ({INSTALL_EMULATOR_HINT})'}")
     print(f"   - 설치된 AVD 목록  : {avds or '없음'}")
 
     if args.target == "adb" and not adb_bin:
-        print("[!] `--target adb`를 쓰려면 먼저 `powershell -File scripts/install-emulator.ps1` 또는 `install-adb.ps1`를 실행하세요.")
+        print(f"[!] `--target adb`를 쓰려면 먼저 {INSTALL_EMULATOR_HINT}를 실행하세요.")
         return 1
     return 0
 

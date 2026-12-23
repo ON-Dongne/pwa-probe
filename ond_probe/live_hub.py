@@ -367,7 +367,8 @@ def _artifact_file(path: str) -> tuple[Path, str] | None:
     else:
         return None
     file = root / path.split("/", 2)[2]
-    if not file.is_file() or file.resolve() != file.absolute():
+    # 바로가기로 밖을 가리키는 파일은 막되, 폴더 위쪽의 바로가기(맥 /var -> /private/var)는 허용한다
+    if not file.is_file() or file.resolve() != root.resolve() / path.split("/", 2)[2]:
         return None
     types = {".html": "text/html; charset=utf-8", ".gif": "image/gif",
              ".png": "image/png", ".md": "text/plain; charset=utf-8"}
