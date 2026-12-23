@@ -57,12 +57,12 @@ def _render_markdown(payload: dict[str, Any], *, mermaid_graph: str = "") -> str
     metrics = payload["metrics"]
 
     lines: list[str] = [
-        "# ON동네 PWA 버그 · 접근성 · 성능 자동 진단 리포트",
+        "# ON동네 PWA 버그, 접근성, 성능 자동 진단 리포트",
         "",
         f"- **실행 시각**: `{payload['generated_at']}`",
         f"- **대상 URL**: `{meta.get('base_url', '')}`",
         f"- **실행 모드**: `{meta.get('mode', 'emulate')}` ({meta.get('profile') or meta.get('model') or ''})",
-        f"- **헌법 III 비식별 마스킹**: 적용됨 (원좌표·JWT·인증키 자동 제거)",
+        f"- **헌법 III 비식별 마스킹**: 적용됨 (원좌표, JWT, 인증키 자동 제거)",
         "",
         "## 1. 요약 (Severity Summary)",
         "",
@@ -95,7 +95,7 @@ def _render_markdown(payload: dict[str, Any], *, mermaid_graph: str = "") -> str
         lines.extend(["## 2. 발견된 이슈 없음", "", "모든 검사를 통과했습니다.", ""])
 
     if metrics:
-        lines.extend(["## 3. 측정 지표 요약 (Smoke · Performance · PWA · Tracking)", ""])
+        lines.extend(["## 3. 측정 지표 요약 (Smoke, Performance, PWA, Tracking)", ""])
         if "smoke" in metrics:
             sm = metrics["smoke"]
             lines.extend(
@@ -150,7 +150,7 @@ def _render_markdown(payload: dict[str, Any], *, mermaid_graph: str = "") -> str
             )
 
         if "track_scenarios" in metrics:
-            lines.extend(["### 002 수색 · 오프라인 · 해제 파기 시뮬레이션 결과", ""])
+            lines.extend(["### 002 수색, 오프라인, 해제 파기 시뮬레이션 결과", ""])
             for k, v in metrics["track_scenarios"].items():
                 lines.append(f"- **{k}**: `{json.dumps(v, ensure_ascii=False)}`")
             lines.append("")
@@ -165,7 +165,7 @@ def _render_markdown(payload: dict[str, Any], *, mermaid_graph: str = "") -> str
                     f"- **상태 검증 커버리지**: `{mm.get('verifiedStates')} / {mm.get('totalStates')}`",
                     f"- **전이(Transition) 통과율**: `{mm.get('passedTransitions')} / {mm.get('totalTransitions')}` (초기화 `{mm.get('resets')}회`)",
                     f"- **판정별 개수**: `{json.dumps(mm.get('resultCounts', {}), ensure_ascii=False)}` "
-                    "(FAIL=도착은 했지만 검증 어긋남, PENDING=tasks.md에서 아직 체크 안 된 작업의 동작, ERROR=조작 실패·엉뚱한 화면, "
+                    "(FAIL=도착은 했지만 검증 어긋남, PENDING=tasks.md에서 아직 체크 안 된 작업의 동작, ERROR=조작 실패 및 엉뚱한 화면, "
                     "FLAKY=통과했던 전이가 다시 지날 때 어긋남, BLOCKED=앞선 실패 때문에 못 감)",
                     "",
                     "| 출발 상태 | 전이 이벤트 (Pure AXTree / CDP) | 도착 상태 | 판정 |",
@@ -176,10 +176,46 @@ def _render_markdown(payload: dict[str, Any], *, mermaid_graph: str = "") -> str
                 lines.append(f"| `{tr['from']}` | `{tr['event']}` | `{tr['to']}` | **{tr['result']}** |")
             lines.append("")
 
+        if "mbt_models_all" in metrics:
+            lines.extend(
+                [
+                    "### 전체 명세(001~006) 선언형 접근성 상태 머신(MBT) 통합 요약",
+                    "",
+                    "| 모델 ID | 제목 | 상태 커버리지 | 전이 통과율 | FAIL | ERROR | BLOCKED |",
+                    "| --- | --- | :---: | :---: | ---: | ---: | ---: |",
+                ]
+            )
+            for item in metrics["mbt_models_all"]:
+                rc = item.get("resultCounts") or {}
+                lines.append(
+                    f"| `{item.get('modelId')}` | {item.get('title')} | "
+                    f"`{item.get('verifiedStates')}/{item.get('totalStates')}` | "
+                    f"**`{item.get('passedTransitions')}/{item.get('totalTransitions')}`** | "
+                    f"{rc.get('FAIL', 0)} | {rc.get('ERROR', 0)} | {rc.get('BLOCKED', 0)} |"
+                )
+            lines.append("")
+
         if "mr001_reproduction" in metrics:
-            lines.extend(["### 001 MR 재현 결과 (R1 ~ R4 · R6)", ""])
+            lines.extend(["### 001 MR 재현 결과 (R1 ~ R4, R6)", ""])
             for k, v in metrics["mr001_reproduction"].items():
                 lines.append(f"- **{k}**: `{json.dumps(v, ensure_ascii=False)}`")
+            lines.append("")
+
+        if "os_adb_e2e" in metrics:
+            oe = metrics["os_adb_e2e"]
+            lines.extend(
+                [
+                    f"### Tier 2 Android OS + Stateless ADB 검증 결과 (`{oe.get('passedScenarios')} / {oe.get('totalScenarios')}` 통과)",
+                    "",
+                    "| 시나리오 | 판정 | 핵심 증거 요약 |",
+                    "| --- | :---: | --- |",
+                ]
+            )
+            for sc_name, sc_val in (oe.get("scenarios") or {}).items():
+                st = sc_val.get("status", "FAIL")
+                lines.append(
+                    f"| `{sc_name}` | **{st}** | `{json.dumps(sc_val, ensure_ascii=False)}` |"
+                )
             lines.append("")
 
     if mermaid_graph:

@@ -96,9 +96,9 @@ class ManagedFrontendServer:
                 )
                 if build.returncode != 0:
                     raise RuntimeError(f"`npm run build` 실패:\n{build.stdout}\n{build.stderr}")
-            cmd = ["cmd", "/c", "npx", "vite", "preview", "--port", str(self.port), "--strictPort"]
+            cmd = ["cmd", "/c", "npx", "vite", "preview", "--host", "--port", str(self.port), "--strictPort"]
         else:
-            cmd = ["cmd", "/c", "npx", "vite", "--port", str(self.port), "--strictPort"]
+            cmd = ["cmd", "/c", "npx", "vite", "--host", "--port", str(self.port), "--strictPort"]
 
         self._proc = subprocess.Popen(
             cmd,
@@ -504,19 +504,30 @@ async def open_probe_session(
     async with async_playwright() as pw:
         if target == "adb":
             adb = AdbBridge(serial=adb_serial)
-            tunnel = adb.setup_pwa_tunnel(open_url=base_url)
+            # 초기 기동 시 about:blank로 열어 계측 스크립트(window.__ondProbe) 부착 전에 홈(/)의 자동 위치 요청이 먼저 소비되지 않게 한다
+            tunnel = adb.setup_pwa_tunnel(open_url="about:blank")
             browser = await pw.chromium.connect_over_cdp(str(tunnel["cdp_endpoint"]))
             context = browser.contexts[0] if browser.contexts else await browser.new_context()
-            await context.add_init_script(INSTRUMENTATION_INIT_SCRIPT)
-            await context.add_init_script(DEV_OVERLAY_HIDE_SCRIPT)
-            page = await context.new_page()
+            created_new_page = not bool(context.pages)
+            page = context.pages[0] if context.pages else await context.new_page()
+            try:
+                await page.bring_to_front()
+            except Exception:  # noqa: BLE001
+                pass
+            await page.add_init_script(INSTRUMENTATION_INIT_SCRIPT)
+            await page.add_init_script(DEV_OVERLAY_HIDE_SCRIPT)
             telemetry.attach(page)
             cdp = await context.new_cdp_session(page)
-            for domain in ("Accessibility.enable", "Performance.enable", "Network.enable", "Runtime.enable"):
+            for domain in ("Page.enable", "Accessibility.enable", "Performance.enable", "Network.enable", "Runtime.enable"):
                 try:
                     await cdp.send(domain)
                 except Exception:  # noqa: BLE001
                     pass
+            try:
+                await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": INSTRUMENTATION_INIT_SCRIPT})
+                await cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": DEV_OVERLAY_HIDE_SCRIPT})
+            except Exception:  # noqa: BLE001
+                pass
             if grant_geolocation:
                 try:
                     await cdp.send("Emulation.setGeolocationOverride", coords)
@@ -545,10 +556,11 @@ async def open_probe_session(
                     device_meta=meta,
                 )
             finally:
-                try:
-                    await page.close()
-                except Exception:  # noqa: BLE001
-                    pass
+                if created_new_page:
+                    try:
+                        await page.close()
+                    except Exception:  # noqa: BLE001
+                        pass
         else:
             profile = DEVICE_PROFILES.get(profile_name, DEVICE_PROFILES["galaxy-s23"])
             browser = await _launch_local_browser(pw, headless=headless)

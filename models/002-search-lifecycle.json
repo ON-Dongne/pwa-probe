@@ -1,6 +1,6 @@
 {
   "id": "ondongne-002-search-lifecycle",
-  "title": "002 하단 3탭 · 참여 로그인 시트 · 수색 추적 · 수색 종료 · 해제 즉시 파기 상태 머신",
+  "title": "002 하단 3탭, 참여 로그인 시트, 수색 추적, 수색 마치기 확인, 해제 즉시 파기 상태 머신",
   "initial": "public_home_3tabs",
   "setup": {
     "initial_path": "/",
@@ -28,9 +28,9 @@
           "target": "public_status_view"
         },
         "TAP_MY_TAB_UNAUTH": {
-          "spec_ref": "002 FR-002 보호 경로 진입 시 로그인 시트",
+          "spec_ref": "002 v3-ux 비로그인 마이 소개 진입",
           "action": { "type": "ax_click", "role": "link", "name": "마이", "within": { "role": "navigation", "name": "하단 메뉴" } },
-          "target": "login_sheet_open"
+          "target": "my_guest_intro"
         }
       }
     },
@@ -48,21 +48,37 @@
         }
       }
     },
+    "my_guest_intro": {
+      "description": "비로그인 마이 소개 화면 (/my)",
+      "url_regex": "^/my$",
+      "spec_ref": "002 v3-ux 비로그인 마이 안내 및 로그인 유도",
+      "required_ax": [
+        { "role": "heading", "name": "로그인하면 볼 수 있어요" },
+        { "role": "button", "name": "로그인하기", "min_size": [44, 44] }
+      ],
+      "on": {
+        "OPEN_LOGIN_SHEET_FROM_MY": {
+          "spec_ref": "002 FR-002 로그인 시트 열기",
+          "action": { "type": "ax_click", "role": "button", "name": "로그인하기" },
+          "target": "login_sheet_open"
+        }
+      }
+    },
     "login_sheet_open": {
       "description": "참여 로그인 시트 (개인정보 3대 약속 + 시연용 로그인)",
       "url_regex": "^/",
       "spec_ref": "002 FR-002~004, R1, R2",
       "required_ax": [
         { "role": "dialog", "name": "참여 로그인 안내" },
-        { "role": "statictext", "name": "수색 진행 중에만", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 1 수집 기간" },
-        { "role": "statictext", "name": "구간별 참여 인원 수로만", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 2 합산" },
-        { "role": "statictext", "name": "원래 이동 기록을 즉시 파기", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 3 파기" },
-        { "role": "button", "name": "시민", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "min_size": [44, 44] }
+        { "role": "statictext", "name_contains": "수색하는 동안에만 위치를 기록해요", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 1 수집 기간" },
+        { "role": "statictext", "name_contains": "지나간 인원수만 보여요", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 2 합산" },
+        { "role": "statictext", "name_contains": "해제되면 이동 기록을 지워요", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "spec_ref": "002 FR-004 약속 3 파기" },
+        { "role": "button", "name": "시민 1로 시작하기", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "min_size": [44, 44] }
       ],
       "on": {
         "TAP_DEMO_CITIZEN_LOGIN": {
           "spec_ref": "002 R1/R2 시험용 시민 로그인 후 1회 복귀",
-          "action": { "type": "ax_click", "role": "button", "name": "시민", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "wait_ms": 450 },
+          "action": { "type": "ax_click", "role": "button", "name": "시민 1로 시작하기", "within": { "role": "dialog", "name": "참여 로그인 안내" }, "wait_ms": 450 },
           "target": "my_authenticated"
         }
       }
@@ -72,6 +88,7 @@
       "url_regex": "^/my$",
       "spec_ref": "002 FR-003, US6",
       "required_ax": [
+        { "role": "heading", "name_contains": "해제되면 지나온 길을 지워요" },
         { "role": "button", "name_contains": "로그아웃", "min_size": [44, 44] }
       ],
       "forbidden_ax": [
@@ -94,7 +111,7 @@
       "on": {
         "START_SEARCH_IMMEDIATELY": {
           "spec_ref": "002 SC-001 구역 선택 없이 즉시 수색 시작",
-          "action": { "type": "ax_click", "role": "button", "name_regex": "^수색 (참여|이어)하기$", "wait_ms": 500 },
+          "action": { "type": "ax_click", "role": "button", "name_regex": "^수색 (참여|이어)하기$", "wait_ms": 600 },
           "target": "searching_active"
         }
       }
@@ -104,25 +121,46 @@
       "url_regex": "^/alerts/1/searching$",
       "spec_ref": "002 US2 FR-014~018",
       "required_ax": [
-        { "role": "statictext", "name": "기록 중" },
-        { "role": "link", "name_contains": "112 신고 연결", "min_size": [44, 44] },
-        { "role": "button", "name": "수색 종료", "min_size": [44, 44], "pending_until": ["002:T041"], "spec_ref": "002 US3 T041 종료 버튼은 종료 API와 함께 붙임" }
+        { "role": "statictext", "name_contains": "기록 중" },
+        { "role": "button", "name": "112에 전화하기", "min_size": [44, 44] },
+        { "role": "button", "name": "수색 마치기", "min_size": [44, 44], "spec_ref": "002 US3 T041 수색 마치기 버튼" }
       ],
       "runtime_assertions": {
         "active_watch_count": 1,
         "spec_ref": "002 FR-014 watchPosition 활성"
       },
       "on": {
-        "FINISH_SEARCH": {
-          "spec_ref": "002 US3 수색 종료 → 수색 현황 복귀",
-          "pending_until": ["002:T040", "002:T041"],
-          "action": { "type": "ax_click", "role": "button", "name": "수색 종료", "wait_ms": 600 },
-          "target": "finished_to_status"
+        "OPEN_FINISH_CONFIRM_SHEET": {
+          "spec_ref": "002 US3 수색 마치기 확인 시트 열기",
+          "action": { "type": "ax_click", "role": "button", "name": "수색 마치기", "wait_ms": 250 },
+          "target": "confirm_finish_sheet"
         },
         "EMIT_ALERT_RELEASED_DURING_SEARCH": {
           "spec_ref": "헌법 III & 002 US4 FR-021, SC-003, SC-004",
           "action": { "type": "dispatch_alert_released", "alert_id": 1, "seed_pending_queue": true },
           "target": "released_and_purged"
+        }
+      }
+    },
+    "confirm_finish_sheet": {
+      "description": "수색 마치기 확인 바텀시트 (저장 전까지는 위치 수집 유지)",
+      "url_regex": "^/alerts/1/searching$",
+      "spec_ref": "002 v3-ux 수색 마치기 확인 시트",
+      "required_ax": [
+        { "role": "dialog", "name": "수색 마치기 확인" },
+        { "role": "button", "name": "마치고 저장하기", "within": { "role": "dialog", "name": "수색 마치기 확인" }, "min_size": [44, 44] }
+      ],
+      "on": {
+        "CONFIRM_FINISH_AND_SAVE": {
+          "spec_ref": "002 US3 마치고 저장하기 -> 수색 현황 복귀",
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "마치고 저장하기",
+            "within": { "role": "dialog", "name": "수색 마치기 확인" },
+            "wait_ms": 700
+          },
+          "target": "finished_to_status"
         }
       }
     },
@@ -144,11 +182,11 @@
       "url_regex": "^/",
       "spec_ref": "헌법 III & 002 FR-021",
       "required_ax": [
-        { "role": "heading", "name": "해당 경보가 종료되었습니다" }
+        { "role": "heading", "name": "경보가 해제됐어요" }
       ],
       "forbidden_ax": [
-        { "role": "button", "name": "수색 종료", "spec_ref": "해제 뒤 수색 조작 비노출" },
-        { "role": "statictext", "name": "기록 중", "spec_ref": "해제 뒤 기록 중 표시 비노출" }
+        { "role": "button", "name": "수색 마치기", "spec_ref": "해제 뒤 수색 조작 비노출" },
+        { "role": "statictext", "name": "위치 기록 중", "spec_ref": "해제 뒤 기록 중 표시 비노출" }
       ],
       "runtime_assertions": {
         "active_watch_count": 0,

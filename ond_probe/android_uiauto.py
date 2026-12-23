@@ -2,7 +2,8 @@
 토스 네뷸라(Nebula)식 Android OS 네이티브 레이어(UiAutomation 접근성 트리) Stateless 제어기.
 
 Chrome CDP가 닿지 못하는 브라우저 바깥의 안드로이드 시스템 UI:
-  - OS 위치/알림 권한 다이얼로그 (com.android.permissioncontroller / Samsung OneUI / Chrome Infobar)
+  - OS 위치/알림 권한 다이얼로그 (com.android.permissioncontroller / Samsung OneUI / Chrome 사이트 권한 시트)
+  - Chrome 최초 실행 온보딩 화면
   - PWA '홈 화면에 추가 / 앱 설치' OS 바텀시트
 를 Appium(waitForIdle 지연) 없이 `adb uiautomator dump` + `adb shell input tap` 단발 호출로 제어한다.
 """
@@ -48,6 +49,25 @@ DENY_RESOURCE_IDS = (
     "negative_button",
 )
 
+CHROME_ONBOARDING_IDS = (
+    "signin_fre_dismiss_button",
+    "terms_accept",
+    "negative_button",
+    "ack_button",
+)
+CHROME_ONBOARDING_TEXTS = (
+    "계정 없이 사용",
+    "사용 안함",
+    "사용 안 함",
+    "동의 및 계속",
+    "건너뛰기",
+    "나중에",
+    "Use without an account",
+    "Accept & continue",
+    "No thanks",
+    "Got it",
+)
+
 
 @dataclass
 class OSAXNode:
@@ -88,7 +108,11 @@ class AndroidUIAutomator:
         if not xml_text.startswith("<?xml") and "<hierarchy" not in xml_text:
             return []
 
-        root = ET.fromstring(xml_text)
+        try:
+            root = ET.fromstring(xml_text)
+        except ET.ParseError:
+            return []
+
         nodes: list[OSAXNode] = []
         for elem in root.iter("node"):
             m = _BOUNDS_RE.match(elem.attrib.get("bounds", ""))
@@ -121,15 +145,24 @@ class AndroidUIAutomator:
         resource_ids: tuple[str, ...] = (),
         texts: tuple[str, ...] = (),
         text_contains: str | None = None,
+        packages: tuple[str, ...] | None = None,
     ) -> dict[str, Any] | None:
         nodes = self.dump_nodes()
+        if packages:
+            nodes = [n for n in nodes if any(p in n.package for p in packages)]
+
         # 1순위: resource-id 정확 매칭
         for rid in resource_ids:
             for n in nodes:
                 if n.enabled and rid in n.resource_id:
                     cx, cy = n.center
                     self.tap(cx, cy)
-                    return {"matchedBy": f"resource-id:{rid}", "label": n.label, "tap": [cx, cy]}
+                    return {
+                        "package": n.package,
+                        "matchedBy": f"resource-id:{rid}",
+                        "label": n.label,
+                        "tap": [cx, cy],
+                    }
 
         # 2순위: 표시 텍스트 / content-desc 정확 매칭
         for kw in texts:
@@ -137,7 +170,12 @@ class AndroidUIAutomator:
                 if n.enabled and (n.text == kw or n.content_desc == kw):
                     cx, cy = n.center
                     self.tap(cx, cy)
-                    return {"matchedBy": f"text:{kw}", "label": n.label, "tap": [cx, cy]}
+                    return {
+                        "package": n.package,
+                        "matchedBy": f"text:{kw}",
+                        "label": n.label,
+                        "tap": [cx, cy],
+                    }
 
         # 3순위: 부분 문자열 매칭
         if text_contains:
@@ -145,17 +183,39 @@ class AndroidUIAutomator:
                 if n.enabled and (text_contains in n.text or text_contains in n.content_desc):
                     cx, cy = n.center
                     self.tap(cx, cy)
-                    return {"matchedBy": f"contains:{text_contains}", "label": n.label, "tap": [cx, cy]}
+                    return {
+                        "package": n.package,
+                        "matchedBy": f"contains:{text_contains}",
+                        "label": n.label,
+                        "tap": [cx, cy],
+                    }
 
         return None
 
     def handle_os_permission(self, *, allow: bool = True) -> dict[str, Any]:
-        """안드로이드 시스템 또는 Chrome 네이티브 위치/알림 권한 팝업을 자동 승인/거부한다."""
+        """안드로이드 시스템(permissioncontroller) 또는 Chrome 네이티브 위치/알림 권한 팝업을 자동 승인/거부한다."""
+        # Android 12+ 정확한 위치(Fine Location) 라디오가 있으면 먼저 선택해 정밀 GPS를 보장한다
+        nodes = self.dump_nodes()
+        for n in nodes:
+            if allow and n.enabled and "permission_location_accuracy_radio_fine" in n.resource_id:
+                cx, cy = n.center
+                self.tap(cx, cy)
+                break
+
         res = self.find_and_tap(
             resource_ids=ALLOW_RESOURCE_IDS if allow else DENY_RESOURCE_IDS,
             texts=ALLOW_KEYWORDS if allow else DENY_KEYWORDS,
         )
         return {"handled": res is not None, "allow": allow, "detail": res}
+
+    def dismiss_chrome_onboarding(self) -> dict[str, Any]:
+        """Chrome 최초 실행 시 약관/계정 동기화 안내가 남아 있으면 자동으로 닫는다."""
+        res = self.find_and_tap(
+            resource_ids=CHROME_ONBOARDING_IDS,
+            texts=CHROME_ONBOARDING_TEXTS,
+            packages=("com.android.chrome",),
+        )
+        return {"dismissed": res is not None, "detail": res}
 
     def dump_pretty(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []

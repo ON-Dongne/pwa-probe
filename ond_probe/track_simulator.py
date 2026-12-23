@@ -66,11 +66,13 @@ async def run_track_simulation(session: ActiveSession) -> tuple[list[Finding], d
         await page.wait_for_timeout(350)
         joined_via = "detail_join_button"
 
-        # 002 시험용 시민 로그인 시트가 뜬 경우 자동 클릭
-        demo_citizen = page.get_by_role("button", name="시민")
+        # 002 시험용 시민 로그인 시트가 뜬 경우 자동 클릭 (v3-ux '시민 1로 시작하기' 및 구 '시민' 모두 호환)
+        demo_citizen = page.get_by_role("button", name="시민 1로 시작하기")
+        if await demo_citizen.count() == 0:
+            demo_citizen = page.get_by_role("button", name="시민")
         if await demo_citizen.count() > 0:
             await demo_citizen.first.click()
-            await page.wait_for_timeout(400)
+            await page.wait_for_timeout(450)
             joined_via = "002_login_sheet_demo_citizen"
 
         # 레거시 프로토타입 구역 선택 화면(/alerts/1/zones)으로 이동한 경우
@@ -218,10 +220,19 @@ async def run_track_simulation(session: ActiveSession) -> tuple[list[Finding], d
                 "uploadThroughput": 0,
             },
         )
-        finish_btn = page.get_by_role("button", name="수색 종료")
+        finish_btn = page.get_by_role("button", name="수색 마치기")
         if await finish_btn.count() > 0:
             await finish_btn.first.click()
-            await page.wait_for_timeout(450)
+            await page.wait_for_timeout(250)
+            confirm_save_btn = page.get_by_role("button", name="마치고 저장하기")
+            if await confirm_save_btn.count() > 0:
+                await confirm_save_btn.first.click()
+                await page.wait_for_timeout(450)
+        else:
+            legacy_finish = page.get_by_role("button", name="수색 종료")
+            if await legacy_finish.count() > 0:
+                await legacy_finish.first.click()
+                await page.wait_for_timeout(450)
     finally:
         try:
             await session.cdp.send(

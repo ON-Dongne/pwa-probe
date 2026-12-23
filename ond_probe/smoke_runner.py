@@ -64,7 +64,14 @@ async def run_smoke_check(
             )
             continue
 
-        # 비동기 onMounted API/목 응답이 반영될 짧은 안정화 대기
+        # 비동기 라우트 청크(예: Three.js 상세) 로딩 및 onMounted 반영 안정화 대기 (최대 3초 폴링)
+        for _ in range(15):
+            mounted = await page.evaluate(
+                "() => ((document.querySelector('#app') || document.body)?.children?.length || 0) > 0"
+            )
+            if mounted:
+                break
+            await page.wait_for_timeout(200)
         await page.wait_for_timeout(220)
 
         actual_path = page.url.replace(session.base_url, "").split("?", 1)[0] or "/"

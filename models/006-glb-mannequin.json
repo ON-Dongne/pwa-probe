@@ -1,0 +1,463 @@
+{
+  "id": "ondongne-006-glb-mannequin",
+  "title": "006 5연령 GLB 마네킹, 41종 의상 파츠, 제자리걸음 루프, 미상 고지, 도형 폴백 및 WebGL 정리 상태 머신",
+  "initial": "home_entry",
+  "setup": {
+    "initial_path": "/",
+    "clear_auth": true,
+    "geolocation_preset": "seed_yeoksam",
+    "auto_allow_os_permission": true
+  },
+  "states": {
+    "home_entry": {
+      "description": "초기 홈 화면 (3D 캔버스 미마운트)",
+      "url_regex": "^/$",
+      "spec_ref": "006 US3 상세 진입 전 기본 상태",
+      "required_ax": [
+        {
+          "role": "link",
+          "name": "홈",
+          "within": { "role": "navigation", "name": "하단 메뉴" },
+          "min_size": [44, 44]
+        }
+      ],
+      "runtime_assertions": {
+        "figure3d_present": false,
+        "max_canvas_count": 0,
+        "spec_ref": "006 R3-3 상세 밖 3D 자원 0건"
+      },
+      "on": {
+        "OPEN_SEED_SENIOR_MANNEQUIN": {
+          "spec_ref": "006 US1/US4/US5 시드 경보(#1, 78세 SENIOR) 상세 진입",
+          "action": {
+            "type": "navigate",
+            "path": "/alerts/1",
+            "wait_ms": 500
+          },
+          "target": "seed_senior_mannequin"
+        }
+      }
+    },
+    "seed_senior_mannequin": {
+      "description": "시드 경보 78세 SENIOR GLB 마네킹 및 자동 제자리걸음 루프",
+      "url_regex": "^/alerts/1$",
+      "spec_ref": "006 US1/US4/US5 R1, R5, R6 (헌법 II 비재현 고지 + SENIOR 마네킹)",
+      "required_ax": [
+        {
+          "role": "statictext",
+          "name_contains": "참고용 착의 모델",
+          "spec_ref": "헌법 II 참고용 착의 모델 표시"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "얼굴 비재현",
+          "spec_ref": "헌법 II 얼굴 비재현 표시"
+        },
+        {
+          "role": "group",
+          "name": "보는 방향"
+        },
+        {
+          "role": "button",
+          "name": "앞",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": true },
+          "min_size": [44, 44]
+        },
+        {
+          "role": "button",
+          "name": "옆",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": false },
+          "min_size": [44, 44]
+        },
+        {
+          "role": "button",
+          "name": "뒤",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": false },
+          "min_size": [44, 44]
+        }
+      ],
+      "forbidden_ax": [
+        {
+          "role": "statictext",
+          "name_contains": "연령 미상",
+          "severity": "MEDIUM",
+          "spec_ref": "006 R5 연령(78세) 존재 시 연령 미상 비노출"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "체형 미상",
+          "severity": "MEDIUM",
+          "spec_ref": "006 R5 표준 체형(THIN) 존재 시 체형 미상 비노출"
+        }
+      ],
+      "runtime_assertions": {
+        "figure3d_present": true,
+        "figure3d_mode": "mannequin",
+        "figure3d_walking": true,
+        "figure3d_age_group": "SENIOR",
+        "figure3d_outfit_contains": {
+          "top": "tee",
+          "bottom": "shorts"
+        },
+        "spec_ref": "006 R1, R5, R6 (SENIOR GLB 마네킹 + AnimationMixer 걷기 루프 + 반소매/반바지 조립)"
+      },
+      "screenshot_node": {
+        "role": "group",
+        "name": "보는 방향",
+        "capture_parent_steps": 1,
+        "filename": "mbt-006-senior-mannequin.png"
+      },
+      "on": {
+        "OPEN_INFANT_EXTENDED_WARDROBE": {
+          "spec_ref": "006 US4/US6 R5, R8 (5세 INFANT 연령 매핑 및 41종 확장 의상 파츠 조립)",
+          "action": {
+            "type": "mock_alert_detail",
+            "alert_id": 90601,
+            "wait_ms": 550,
+            "overrides": {
+              "missingPerson": {
+                "nameMasked": "이○○",
+                "gender": "M",
+                "age": 5,
+                "photoUrl": null
+              },
+              "appearance": {
+                "extractStatus": "SUCCESS",
+                "heightCm": 105,
+                "bodyType": {
+                  "text": "보통",
+                  "level": "AVERAGE"
+                },
+                "top": {
+                  "text": "회색 가디건",
+                  "colorKey": "gray"
+                },
+                "bottom": {
+                  "text": "남색 슬랙스",
+                  "colorKey": "navy"
+                },
+                "shoes": {
+                  "text": "검정 구두",
+                  "colorKey": "black"
+                },
+                "features": "안경, 지팡이"
+              }
+            }
+          },
+          "target": "infant_extended_wardrobe"
+        }
+      }
+    },
+    "infant_extended_wardrobe": {
+      "description": "5세 INFANT 연령 모형 + 가디건/슬랙스/구두/안경/지팡이 확장 파츠 조립",
+      "url_regex": "^/alerts/90601$",
+      "spec_ref": "006 US4/US6 R5, R8 (41종 파츠 매핑 및 INFANT 체형/연령 조립)",
+      "required_ax": [
+        {
+          "role": "heading",
+          "name_contains": "이○○"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "참고용 착의 모델"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "회색 가디건"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "남색 슬랙스"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "검정 구두"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "안경, 지팡이"
+        }
+      ],
+      "forbidden_ax": [
+        {
+          "role": "statictext",
+          "name_contains": "연령 미상",
+          "severity": "MEDIUM"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "체형 미상",
+          "severity": "MEDIUM"
+        }
+      ],
+      "runtime_assertions": {
+        "figure3d_present": true,
+        "figure3d_mode": "mannequin",
+        "figure3d_walking": true,
+        "figure3d_age_group": "INFANT",
+        "figure3d_outfit_contains": {
+          "top": "cardigan",
+          "bottom": "slacks",
+          "shoes": "dress_shoes",
+          "eyes": "glasses",
+          "aid": "cane"
+        },
+        "spec_ref": "006 R5, R8 (INFANT 연령 + cardigan/slacks/dress_shoes/glasses/cane 파츠 조립)"
+      },
+      "screenshot_node": {
+        "role": "group",
+        "name": "보는 방향",
+        "capture_parent_steps": 1,
+        "filename": "mbt-006-infant-wardrobe.png"
+      },
+      "on": {
+        "OPEN_UNKNOWN_AGE_AND_BODY": {
+          "spec_ref": "006 US1/US4 R1-2, R5-1/4 (연령 null ADULT 폴백 + 비표준 체형 미상 고지)",
+          "action": {
+            "type": "mock_alert_detail",
+            "alert_id": 90602,
+            "wait_ms": 550,
+            "overrides": {
+              "missingPerson": {
+                "nameMasked": "최○○",
+                "gender": "F",
+                "age": null,
+                "photoUrl": null
+              },
+              "appearance": {
+                "extractStatus": "SUCCESS",
+                "heightCm": 165,
+                "bodyType": {
+                  "text": "건장한",
+                  "level": null
+                },
+                "top": {
+                  "text": "검정 롱패딩",
+                  "colorKey": "black"
+                },
+                "bottom": {
+                  "text": "청바지",
+                  "colorKey": "denim"
+                },
+                "shoes": {
+                  "text": "갈색 부츠",
+                  "colorKey": "brown"
+                },
+                "features": "비니, 마스크"
+              }
+            }
+          },
+          "target": "unknown_age_and_body_badges"
+        }
+      }
+    },
+    "unknown_age_and_body_badges": {
+      "description": "연령 null(ADULT 기본 + 연령 미상) 및 비표준 체형(체형 미상) 고지 + 동절기 착장",
+      "url_regex": "^/alerts/90602$",
+      "spec_ref": "006 US1/US4 R1-2, R5-1, R5-4",
+      "required_ax": [
+        {
+          "role": "heading",
+          "name_contains": "최○○"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "체형 미상",
+          "spec_ref": "006 R5-1 3단계 외 체형 시 체형 미상 표시"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "연령 미상",
+          "spec_ref": "006 R5-4 연령 null 시 ADULT 모형 + 연령 미상 표시"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "건장한 체형",
+          "spec_ref": "원문 체형 텍스트 병기"
+        }
+      ],
+      "runtime_assertions": {
+        "figure3d_present": true,
+        "figure3d_mode": "mannequin",
+        "figure3d_walking": true,
+        "figure3d_age_group": "ADULT",
+        "figure3d_outfit_contains": {
+          "top": "longpuffer",
+          "bottom": "jeans",
+          "shoes": "boots",
+          "hat": "beanie",
+          "mask": "mask"
+        },
+        "spec_ref": "006 R1-2, R5-1/4 (ADULT 폴백 + longpuffer/jeans/boots/beanie/mask 조립)"
+      },
+      "on": {
+        "SIMULATE_GLB_NETWORK_FAILURE": {
+          "spec_ref": "006 US2 R2-2, R6-7 GLB 네트워크 실패 시 도형 인형 폴백",
+          "action": {
+            "type": "set_block_glb",
+            "blocked": true,
+            "path": "/alerts/1",
+            "wait_ms": 600
+          },
+          "target": "glb_failure_shapes_front"
+        }
+      }
+    },
+    "glb_failure_shapes_front": {
+      "description": "GLB 로드 실패 시 무중단 도형 인형(shapes) 폴백 (앞면 기본, 정지 렌더링)",
+      "url_regex": "^/alerts/1$",
+      "spec_ref": "006 US2 R2-2, R6-7",
+      "required_ax": [
+        {
+          "role": "statictext",
+          "name_contains": "참고용 착의 모델"
+        },
+        {
+          "role": "group",
+          "name": "보는 방향"
+        },
+        {
+          "role": "button",
+          "name": "앞",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": true },
+          "min_size": [44, 44]
+        },
+        {
+          "role": "button",
+          "name": "옆",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": false },
+          "min_size": [44, 44]
+        }
+      ],
+      "runtime_assertions": {
+        "figure3d_present": true,
+        "figure3d_mode": "shapes",
+        "figure3d_walking": false,
+        "spec_ref": "006 R2-2, R6-7 (도형 인형 폴백 + 걷기 루프 미가동)"
+      },
+      "screenshot_node": {
+        "role": "group",
+        "name": "보는 방향",
+        "capture_parent_steps": 1,
+        "filename": "mbt-006-shapes-fallback.png"
+      },
+      "on": {
+        "ROTATE_SHAPES_FALLBACK_SIDE": {
+          "spec_ref": "006 R2-2 도형 인형 폴백 상태에서도 보는 방향 버튼 정상 동작",
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "옆",
+            "within": { "role": "group", "name": "보는 방향" },
+            "wait_ms": 200
+          },
+          "target": "glb_failure_shapes_side"
+        }
+      }
+    },
+    "glb_failure_shapes_side": {
+      "description": "도형 인형 폴백 옆면 회전 확인",
+      "url_regex": "^/alerts/1$",
+      "spec_ref": "006 US2 R2-2 시점 회전 정상 유지",
+      "required_ax": [
+        {
+          "role": "button",
+          "name": "옆",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": true },
+          "min_size": [44, 44]
+        },
+        {
+          "role": "button",
+          "name": "앞",
+          "within": { "role": "group", "name": "보는 방향" },
+          "states": { "pressed": false },
+          "min_size": [44, 44]
+        }
+      ],
+      "runtime_assertions": {
+        "figure3d_mode": "shapes",
+        "figure3d_walking": false
+      },
+      "on": {
+        "SPA_LEAVE_DETAIL_TEARDOWN": {
+          "spec_ref": "006 US3 R3-3, R6-5 상세 화면 SPA 이탈 시 WebGL 컨텍스트 및 Canvas 즉시 해제",
+          "action": {
+            "type": "ax_click",
+            "role": "link",
+            "name_contains": "뒤로",
+            "wait_ms": 350
+          },
+          "target": "spa_left_detail_teardown"
+        }
+      }
+    },
+    "spa_left_detail_teardown": {
+      "description": "SPA 뒤로가기 직후 __figure3d 및 WebGL Canvas 0개 정리 확인",
+      "url_regex": "^/$",
+      "spec_ref": "006 US3 R3-3, R6-5",
+      "required_ax": [
+        {
+          "role": "link",
+          "name": "홈",
+          "within": { "role": "navigation", "name": "하단 메뉴" },
+          "min_size": [44, 44]
+        }
+      ],
+      "forbidden_ax": [
+        {
+          "role": "group",
+          "name": "보는 방향",
+          "severity": "HIGH"
+        }
+      ],
+      "runtime_assertions": {
+        "figure3d_present": false,
+        "max_canvas_count": 0,
+        "spec_ref": "006 R3-3, R6-5 (onBeforeUnmount -> stop() 후 __figure3d 삭제 및 잔여 Canvas 0개)"
+      },
+      "on": {
+        "RESTORE_GLB_NETWORK_AT_HOME": {
+          "spec_ref": "006 US3 R3-3, R6-5 GLB 차단 해제 및 홈 상태 재확인",
+          "action": {
+            "type": "set_block_glb",
+            "blocked": false,
+            "path": "/",
+            "wait_ms": 400
+          },
+          "target": "home_teardown_clean"
+        }
+      }
+    },
+    "home_teardown_clean": {
+      "description": "GLB 네트워크 복구 완료 및 홈 화면 잔여 WebGL Canvas 0개 확정",
+      "url_regex": "^/$",
+      "spec_ref": "006 US3 R3-3, R6-5",
+      "required_ax": [
+        {
+          "role": "link",
+          "name": "홈",
+          "within": { "role": "navigation", "name": "하단 메뉴" },
+          "min_size": [44, 44]
+        }
+      ],
+      "forbidden_ax": [
+        {
+          "role": "group",
+          "name": "보는 방향",
+          "severity": "HIGH"
+        }
+      ],
+      "runtime_assertions": {
+        "figure3d_present": false,
+        "max_canvas_count": 0,
+        "spec_ref": "006 US3 R3-3, R6-5 WebGL 및 Canvas 완전 해제"
+      }
+    }
+  }
+}

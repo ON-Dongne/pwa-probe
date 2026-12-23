@@ -150,15 +150,30 @@ class DeclarativeMBTRunner:
         self.recent_api_headers: dict[str, dict[str, str]] = {}
         self.recent_api_statuses: dict[str, int] = {}
         self.last_search_session_id: int | None = None
+        self.active_route_patterns: list[str] = []
+        self.disposable_alert_id: int | None = None
+
+    async def _clear_custom_routes(self) -> None:
+        while self.active_route_patterns:
+            pat = self.active_route_patterns.pop()
+            try:
+                await self.session.page.unroute(pat)
+            except Exception:  # noqa: BLE001
+                pass
 
     async def run_model_file(self, model_path: Path) -> tuple[list[Finding], dict[str, Any], str]:
         model = json.loads(model_path.read_text(encoding="utf-8"))
         return await self.run_model(model)
 
     async def _reset_to_initial(self, model: dict[str, Any]) -> None:
+        await self._clear_custom_routes()
         setup = model.get("setup") or {}
         geo_preset = setup.get("geolocation_preset", "seed_yeoksam")
         if geo_preset in GEO_PRESETS:
+            try:
+                await self.session.context.set_geolocation(GEO_PRESETS[geo_preset])
+            except Exception:  # noqa: BLE001
+                pass
             try:
                 await self.session.cdp.send("Emulation.setGeolocationOverride", GEO_PRESETS[geo_preset])
             except Exception:  # noqa: BLE001
@@ -298,16 +313,31 @@ class DeclarativeMBTRunner:
                             )
                         )
 
-        # 4) 단말 런타임/스토리지 불변식 (예: 해제 후 pendingTracks 큐 0건, activeWatchCount == 0)
+        # 4) 단말 런타임/스토리지/3D 마네킹 불변식 (예: 해제 후 pendingTracks 큐 0건, activeWatchCount == 0, __figure3d 상태)
         rt_assert = state_def.get("runtime_assertions")
         if isinstance(rt_assert, dict):
+            if "figure3d_mode" in rt_assert:
+                f3d_deadline = time.time() + 4.0
+                while time.time() < f3d_deadline:
+                    cur_mode = await page.evaluate("() => window.__figure3d ? window.__figure3d.mode : null")
+                    if cur_mode and cur_mode != "loading":
+                        break
+                    await page.wait_for_timeout(120)
+
             rt_actual = await page.evaluate(
                 """() => {
                   const snap = window.__ondProbe ? window.__ondProbe.getSnapshot() : {};
+                  const f3d = window.__figure3d || null;
                   return {
                     activeWatchCount: snap.activeWatchCount || 0,
                     wakeLockActive: Boolean(snap.wakeLockActive),
                     sessionKeys: Object.keys(sessionStorage),
+                    figure3dPresent: Boolean(f3d),
+                    figure3dMode: f3d ? f3d.mode : null,
+                    figure3dWalking: f3d ? Boolean(f3d.walking) : false,
+                    figure3dAgeGroup: f3d ? f3d.ageGroup : null,
+                    figure3dOutfit: f3d ? f3d.outfit : null,
+                    canvasCount: document.querySelectorAll('canvas').length,
                   };
                 }"""
             )
@@ -338,6 +368,85 @@ class DeclarativeMBTRunner:
                         spec_ref=rt_assert.get("spec_ref", spec_default),
                     )
                 )
+            if "figure3d_present" in rt_assert and rt_actual["figure3dPresent"] != bool(rt_assert["figure3d_present"]):
+                findings.append(
+                    Finding(
+                        id=f"MBT-FIG3D-PRESENT-{state_name}",
+                        category="PERF",
+                        severity="HIGH",
+                        route=actual_path,
+                        title=f"[상태 `{state_name}`] `__figure3d` 존재 여부 불일치 (기대={rt_assert['figure3d_present']}, 실제={rt_actual['figure3dPresent']})",
+                        detail="3D 마네킹 마운트 또는 언마운트 정리 계약이 어긋났습니다.",
+                        spec_ref=rt_assert.get("spec_ref", spec_default),
+                    )
+                )
+            if "figure3d_mode" in rt_assert and rt_actual["figure3dMode"] != rt_assert["figure3d_mode"]:
+                findings.append(
+                    Finding(
+                        id=f"MBT-FIG3D-MODE-{state_name}",
+                        category="UI",
+                        severity="HIGH",
+                        route=actual_path,
+                        title=f"[상태 `{state_name}`] 3D 표시 모드 불일치 (기대={rt_assert['figure3d_mode']}, 실제={rt_actual['figure3dMode']})",
+                        detail="GLB 마네킹 로드 또는 도형 인형 폴백 모드가 명세와 다릅니다.",
+                        spec_ref=rt_assert.get("spec_ref", spec_default),
+                    )
+                )
+            if "figure3d_walking" in rt_assert and rt_actual["figure3dWalking"] != bool(rt_assert["figure3d_walking"]):
+                findings.append(
+                    Finding(
+                        id=f"MBT-FIG3D-WALK-{state_name}",
+                        category="UI",
+                        severity="HIGH",
+                        route=actual_path,
+                        title=f"[상태 `{state_name}`] 3D 제자리걸음 상태 불일치 (기대={rt_assert['figure3d_walking']}, 실제={rt_actual['figure3dWalking']})",
+                        detail="006 마네킹 자동 걷기 루프(AnimationMixer) 조건이 충족되지 않았습니다.",
+                        spec_ref=rt_assert.get("spec_ref", spec_default),
+                    )
+                )
+            if "figure3d_age_group" in rt_assert and rt_actual["figure3dAgeGroup"] != rt_assert["figure3d_age_group"]:
+                findings.append(
+                    Finding(
+                        id=f"MBT-FIG3D-AGE-{state_name}",
+                        category="UI",
+                        severity="HIGH",
+                        route=actual_path,
+                        title=f"[상태 `{state_name}`] 3D 연령 구간 불일치 (기대={rt_assert['figure3d_age_group']}, 실제={rt_actual['figure3dAgeGroup']})",
+                        detail="006 5연령 마네킹 매핑 규칙과 다릅니다.",
+                        spec_ref=rt_assert.get("spec_ref", spec_default),
+                    )
+                )
+            if isinstance(rt_assert.get("figure3d_outfit_contains"), dict):
+                actual_outfit = rt_actual.get("figure3dOutfit") or {}
+                mismatches = {
+                    ok: (ov, actual_outfit.get(ok))
+                    for ok, ov in rt_assert["figure3d_outfit_contains"].items()
+                    if actual_outfit.get(ok) != ov
+                }
+                if mismatches:
+                    findings.append(
+                        Finding(
+                            id=f"MBT-FIG3D-OUTFIT-{state_name}",
+                            category="UI",
+                            severity="HIGH",
+                            route=actual_path,
+                            title=f"[상태 `{state_name}`] 3D 의상 파츠 조립 불일치: {mismatches}",
+                            detail=f"실제 조립 파츠: {actual_outfit}",
+                            spec_ref=rt_assert.get("spec_ref", spec_default),
+                        )
+                    )
+            if "max_canvas_count" in rt_assert and rt_actual["canvasCount"] > int(rt_assert["max_canvas_count"]):
+                findings.append(
+                    Finding(
+                        id=f"MBT-CANVAS-LEAK-{state_name}",
+                        category="PERF",
+                        severity="HIGH",
+                        route=actual_path,
+                        title=f"[상태 `{state_name}`] 잔여 Canvas 수 초과 (기대<={rt_assert['max_canvas_count']}, 실제={rt_actual['canvasCount']})",
+                        detail="상세 화면 이탈 뒤 WebGL 캔버스가 정리되지 않았습니다.",
+                        spec_ref=rt_assert.get("spec_ref", spec_default),
+                    )
+                )
 
         # 5) TMC25식 순수 CDP 노드 클립 스크린샷 캡처 (선언된 경우)
         shot_cfg = state_def.get("screenshot_node")
@@ -363,8 +472,169 @@ class DeclarativeMBTRunner:
             await page.wait_for_timeout(int(action.get("wait_ms", 300)))
 
         elif atype == "navigate":
-            await page.goto(f"{self.session.base_url}{action['path']}", wait_until="networkidle", timeout=12000)
-            await page.wait_for_timeout(250)
+            raw_path = str(action["path"])
+            if "{disposable_alert_id}" in raw_path:
+                if self.disposable_alert_id is None:
+                    raise RuntimeError("생성된 임시 모의 경보 ID(`disposable_alert_id`)가 없습니다.")
+                raw_path = raw_path.replace("{disposable_alert_id}", str(self.disposable_alert_id))
+            await page.goto(f"{self.session.base_url}{raw_path}", wait_until="networkidle", timeout=12000)
+            await page.wait_for_timeout(int(action.get("wait_ms", 250)))
+
+        elif atype == "demo_login":
+            role = str(action.get("role", "USER"))
+            slot = int(action.get("slot", 1))
+            nav_path = str(action.get("path", "/"))
+            ok = await page.evaluate(
+                """async ({ role, slot }) => {
+                  const res = await fetch('/api/auth/demo', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ role, slot }),
+                  });
+                  if (!res.ok) return false;
+                  const data = await res.json();
+                  if (data && data.accessToken) {
+                    localStorage.setItem('accessToken', data.accessToken);
+                    return true;
+                  }
+                  return false;
+                }""",
+                {"role": role, "slot": slot},
+            )
+            if not ok:
+                raise RuntimeError(f"시연용 로그인(`/api/auth/demo`, role={role}) 호출에 실패했습니다.")
+            await page.goto(f"{self.session.base_url}{nav_path}", wait_until="networkidle", timeout=12000)
+            await page.wait_for_timeout(int(action.get("wait_ms", 350)))
+
+        elif atype == "mock_alert_detail":
+            alert_id = int(action.get("alert_id", 90301))
+            overrides: dict[str, Any] = dict(action.get("overrides") or {})
+            base_fixture: dict[str, Any] = {
+                "alertId": alert_id,
+                "source": "DISASTER_SMS",
+                "sources": ["DISASTER_SMS"],
+                "sourceLabel": "행정안전부 긴급재난문자",
+                "isTest": False,
+                "joinable": True,
+                "status": "ACTIVE",
+                "coordPrecision": "EXACT",
+                "regionName": "서울특별시 강남구",
+                "lastSeenAddr": "강남구 역삼동 인근",
+                "lastSeenLat": 37.5006,
+                "lastSeenLng": 127.0364,
+                "issuedAt": "2026-12-23T09:00:00+09:00",
+                "rawMessage": "[실종경보] 강남구에서 실종된 김○○ 씨(남, 72세)를 찾습니다. 168cm, 보통 체형, 회색 가디건, 남색 슬랙스, 검정 구두, 안경, 지팡이.",
+                "missingPerson": {
+                    "nameMasked": "김○○",
+                    "gender": "M",
+                    "age": 72,
+                    "missingAt": "2026-12-23T08:30:00+09:00",
+                    "photoUrl": None,
+                },
+                "appearance": {
+                    "extractStatus": "SUCCESS",
+                    "heightCm": 168,
+                    "bodyType": {"text": "보통", "level": "AVERAGE"},
+                    "top": {"text": "회색 가디건", "colorKey": "gray"},
+                    "bottom": {"text": "남색 슬랙스", "colorKey": "navy"},
+                    "shoes": {"text": "검정 구두", "colorKey": "black"},
+                    "features": "안경, 지팡이",
+                },
+            }
+            for k, v in overrides.items():
+                if isinstance(v, dict) and isinstance(base_fixture.get(k), dict):
+                    merged = dict(base_fixture[k])
+                    merged.update(v)
+                    base_fixture[k] = merged
+                else:
+                    base_fixture[k] = v
+
+            detail_pat = f"**/api/alerts/{alert_id}"
+            density_pat = f"**/api/alerts/{alert_id}/density*"
+
+            async def _fulfill_detail(route: Any) -> None:
+                await route.fulfill(
+                    status=200,
+                    headers={"Cache-Control": "no-store"},
+                    content_type="application/json",
+                    body=json.dumps(base_fixture, ensure_ascii=False),
+                )
+
+            async def _fulfill_density(route: Any) -> None:
+                await route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({"alertId": alert_id, "updatedAt": "2026-12-23T09:05:00+09:00", "cells": []}),
+                )
+
+            await page.route(density_pat, _fulfill_density)
+            await page.route(detail_pat, _fulfill_detail)
+            self.active_route_patterns.extend([density_pat, detail_pat])
+            await page.goto(f"{self.session.base_url}/alerts/{alert_id}", wait_until="networkidle", timeout=12000)
+            await page.wait_for_timeout(int(action.get("wait_ms", 450)))
+
+        elif atype == "set_block_glb":
+            blocked = bool(action.get("blocked", True))
+            glb_pat = "**/*.glb"
+            try:
+                await page.unroute(glb_pat)
+            except Exception:  # noqa: BLE001
+                pass
+            if glb_pat in self.active_route_patterns:
+                self.active_route_patterns.remove(glb_pat)
+            if blocked:
+                async def _abort_glb(route: Any) -> None:
+                    await route.abort()
+
+                await page.route(glb_pat, _abort_glb)
+                self.active_route_patterns.append(glb_pat)
+            if action.get("path"):
+                await page.goto(f"{self.session.base_url}{action['path']}", wait_until="networkidle", timeout=12000)
+                await page.wait_for_timeout(int(action.get("wait_ms", 450)))
+
+        elif atype == "create_disposable_mock_alert":
+            # 시드 경보(#1)를 훼손하지 않고 005 공식 해제/원자료 파기를 검증하기 위한 일회용 TEST 경보 생성
+            created_id = await page.evaluate(
+                """async () => {
+                  const token = localStorage.getItem('accessToken');
+                  if (!token) return null;
+                  const payload = {
+                    lastSeenLat: 37.5012,
+                    lastSeenLng: 127.0371,
+                    lastSeenAddr: '역삼역 시연 검증 지점',
+                    rawMessage: '[실종경보] 역삼역 인근에서 실종된 박○○ 씨(여, 68세)를 찾습니다. 160cm, 보통 체형, 파란 점퍼, 검정 바지.',
+                    missingAt: new Date(Date.now() - 1800 * 1000).toISOString(),
+                    missingPerson: { nameMasked: '박○○', gender: 'F', age: 68 },
+                  };
+                  const fd = new FormData();
+                  fd.append('data', new Blob([JSON.stringify(payload)], { type: 'application/json' }));
+                  const res = await fetch('/api/admin/alerts/mock', {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${token}` },
+                    body: fd,
+                  });
+                  if (!res.ok) return null;
+                  const data = await res.json();
+                  return data && data.alertId ? Number(data.alertId) : null;
+                }"""
+            )
+            if not created_id or int(created_id) == 1:
+                raise RuntimeError(f"일회용 모의 경보(`/api/admin/alerts/mock`) 생성 실패: {created_id}")
+            self.disposable_alert_id = int(created_id)
+            if action.get("select_in_admin", True):
+                await page.goto(f"{self.session.base_url}/admin", wait_until="networkidle", timeout=12000)
+                await page.wait_for_timeout(450)
+                await page.evaluate(
+                    """(aid) => {
+                      const sel = document.querySelector('select[aria-label="관제 대상 경보 선택"]');
+                      if (!sel) return false;
+                      sel.value = String(aid);
+                      sel.dispatchEvent(new Event('change', { bubbles: true }));
+                      return true;
+                    }""",
+                    self.disposable_alert_id,
+                )
+                await page.wait_for_timeout(350)
 
         elif atype == "browser_back":
             await page.go_back(wait_until="domcontentloaded", timeout=8000)
@@ -373,6 +643,10 @@ class DeclarativeMBTRunner:
         elif atype == "set_geolocation":
             preset = str(action.get("preset", "seed_yeoksam"))
             if preset in GEO_PRESETS:
+                try:
+                    await self.session.context.set_geolocation(GEO_PRESETS[preset])
+                except Exception:  # noqa: BLE001
+                    pass
                 await self.session.cdp.send("Emulation.setGeolocationOverride", GEO_PRESETS[preset])
             if action.get("reload", True):
                 await page.goto(f"{self.session.base_url}{action.get('path', '/')}", wait_until="networkidle", timeout=12000)
@@ -663,6 +937,7 @@ class DeclarativeMBTRunner:
                     cur = step[2]
         finally:
             self.session.page.remove_listener("response", on_resp)
+            await self._clear_custom_routes()
             await self._restore_online()
 
         # BLOCKED 전이마다 어떤 실패 때문에 못 갔는지 남긴다

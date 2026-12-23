@@ -1,0 +1,290 @@
+{
+  "id": "ondongne-004-density-report",
+  "title": "004 공개 발길 밀집도 4단계 범례(완료율 금지), 비로그인 112 안전 안내 및 TEST 발신 차단, 목격 제보 빈 메모 가드와 제출 직후 112 안내 상태 머신",
+  "initial": "public_density_status",
+  "setup": {
+    "initial_path": "/status",
+    "clear_auth": true,
+    "geolocation_preset": "seed_yeoksam",
+    "auto_allow_os_permission": true
+  },
+  "states": {
+    "public_density_status": {
+      "description": "비로그인 공개 수색 현황 (/status, 지도 외부 4단계 밀집도 범례 및 완료율 금지)",
+      "url_regex": "^/status$",
+      "spec_ref": "004 US1, FR-003, FR-030",
+      "required_ax": [
+        { "role": "heading", "name_regex": ".+\\(.+\\)", "spec_ref": "004 US1 공개 수색 현황 대상 실종자 비식별 헤더" },
+        { "role": "statictext", "name": "많이 지나간 길일수록 진하게 보여요", "spec_ref": "004 FR-003 지도 외부 발길 밀집도 범례 안내" },
+        { "role": "statictext", "name": "안 감", "spec_ref": "004 FR-003 밀집도 범례 1단계(안 감)" },
+        { "role": "statictext", "name": "1~2명", "spec_ref": "004 FR-003 밀집도 범례 2단계(1~2명)" },
+        { "role": "statictext", "name": "3~4명", "spec_ref": "004 FR-003 밀집도 범례 3단계(3~4명)" },
+        { "role": "statictext", "name": "5명+", "spec_ref": "004 FR-003 밀집도 범례 4단계(5명+)" },
+        { "role": "statictext", "name_contains": "개인 위치나 이동 경로는 보이지 않아요", "spec_ref": "004 FR-030 합산 표시 및 개인 경로 비노출 안내" },
+        { "role": "button", "name": "수색 참여하기", "min_size": [44, 44], "spec_ref": "004 US1 수색 참여 버튼 44px" }
+      ],
+      "forbidden_ax": [
+        { "role": "statictext", "name_contains": "완료율", "severity": "CRITICAL", "spec_ref": "004 FR-003 완료율 퍼센트 표기 금지" },
+        { "role": "statictext", "name_contains": "수색 완료", "severity": "CRITICAL", "spec_ref": "004 FR-003 수색 완료 단정 표기 금지" },
+        { "role": "heading", "name_contains": "완료율", "severity": "CRITICAL", "spec_ref": "004 FR-003 완료율 제목 금지" },
+        { "role": "heading", "name_contains": "수색 완료", "severity": "CRITICAL", "spec_ref": "004 FR-003 수색 완료 제목 금지" }
+      ],
+      "on": {
+        "GO_SEED_ALERT_UNAUTH": {
+          "spec_ref": "004 US3 R4 비로그인 상태로 시드 TEST 경보 상세(/alerts/1) 이동",
+          "action": { "type": "navigate", "path": "/alerts/1" },
+          "target": "unauth_alert_detail"
+        }
+      }
+    },
+    "unauth_alert_detail": {
+      "description": "비로그인 상태 시드 TEST 경보 상세 (/alerts/1)",
+      "url_regex": "^/alerts/1$",
+      "spec_ref": "004 FR-002, FR-017",
+      "required_ax": [
+        { "role": "heading", "name_regex": ".+\\(.+\\)" },
+        { "role": "heading", "name": "이웃들이 지나간 길", "spec_ref": "004 FR-002 상세 미니 밀집도 지도" },
+        { "role": "button", "name": "112 신고", "min_size": [44, 44], "spec_ref": "004 FR-017 하단 112 신고 버튼 44px" },
+        { "role": "button", "name": "비슷한 사람 제보하기", "min_size": [44, 44], "spec_ref": "004 FR-010 목격 제보 진입 버튼 44px" }
+      ],
+      "forbidden_ax": [
+        { "role": "statictext", "name_contains": "완료율", "severity": "CRITICAL", "spec_ref": "004 FR-003 상세 화면 완료율 표기 금지" },
+        { "role": "statictext", "name_contains": "수색 완료", "severity": "CRITICAL", "spec_ref": "004 FR-003 상세 화면 수색 완료 표기 금지" }
+      ],
+      "on": {
+        "OPEN_112_SAFETY_SHEET_UNAUTH": {
+          "spec_ref": "004 US3 R4, FR-018 비로그인 상태에서 로그인 강제 없이 112 신고 안전 안내 열기",
+          "action": { "type": "ax_click", "role": "button", "name": "112 신고", "wait_ms": 300 },
+          "target": "safety_112_sheet_open"
+        }
+      }
+    },
+    "safety_112_sheet_open": {
+      "description": "비로그인 112 신고 안전 안내 바텀시트 (TEST 경보 발신 차단 모드)",
+      "url_regex": "^/alerts/1$",
+      "spec_ref": "004 US3 R4, FR-018~020",
+      "required_ax": [
+        { "role": "dialog", "name": "112 신고 안전 안내", "spec_ref": "004 FR-018 112 신고 안전 안내 모달 시트" },
+        { "role": "heading", "name": "112에 전화하기 전에", "within": { "role": "dialog", "name": "112 신고 안전 안내" } },
+        {
+          "role": "statictext",
+          "name_contains": "직접 데려가거나 다가가지 마세요",
+          "within": { "role": "dialog", "name": "112 신고 안전 안내" },
+          "spec_ref": "004 FR-018 직접 접촉 금지 안전 경고"
+        },
+        {
+          "role": "button",
+          "name": "112에 전화하기 (시연용 차단)",
+          "within": { "role": "dialog", "name": "112 신고 안전 안내" },
+          "min_size": [44, 44],
+          "spec_ref": "004 FR-020 TEST 경보 실제 112 발신 차단 버튼"
+        },
+        {
+          "role": "button",
+          "name": "닫기",
+          "within": { "role": "dialog", "name": "112 신고 안전 안내" },
+          "min_size": [44, 44]
+        }
+      ],
+      "forbidden_ax": [
+        { "role": "dialog", "name": "참여 로그인 안내", "severity": "CRITICAL", "spec_ref": "004 US3 R4 비로그인 112 안내 시 로그인 시트 표시 금지" },
+        {
+          "role": "link",
+          "name": "112에 전화하기",
+          "within": { "role": "dialog", "name": "112 신고 안전 안내" },
+          "severity": "CRITICAL",
+          "spec_ref": "004 FR-020 TEST 경보에서 실제 tel:112 링크 노출 금지"
+        }
+      ],
+      "on": {
+        "TAP_TEST_112_BLOCKED_CALL": {
+          "spec_ref": "004 FR-020 시연용 차단 112 버튼 클릭 -> 차단 안내 문구 표시",
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "112에 전화하기 (시연용 차단)",
+            "within": { "role": "dialog", "name": "112 신고 안전 안내" },
+            "wait_ms": 250
+          },
+          "target": "safety_112_test_blocked_notice"
+        }
+      }
+    },
+    "safety_112_test_blocked_notice": {
+      "description": "TEST 경보 112 발신 차단 안내 문구 노출 상태",
+      "url_regex": "^/alerts/1$",
+      "spec_ref": "004 FR-020",
+      "required_ax": [
+        {
+          "role": "statictext",
+          "name": "시연용 TEST 경보라 실제 112 전화를 연결하지 않습니다.",
+          "within": { "role": "dialog", "name": "112 신고 안전 안내" },
+          "spec_ref": "004 FR-020 TEST 경보 112 전화 차단 확인 문구"
+        }
+      ],
+      "on": {
+        "CLOSE_112_SAFETY_SHEET": {
+          "spec_ref": "004 US3 112 신고 안전 안내 닫기",
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "닫기",
+            "within": { "role": "dialog", "name": "112 신고 안전 안내" },
+            "wait_ms": 250
+          },
+          "target": "unauth_detail_after_112_close"
+        }
+      }
+    },
+    "unauth_detail_after_112_close": {
+      "description": "112 안전 안내 시트를 닫은 뒤의 상세 화면",
+      "url_regex": "^/alerts/1$",
+      "spec_ref": "004 US3",
+      "required_ax": [
+        { "role": "button", "name": "112 신고", "min_size": [44, 44] }
+      ],
+      "forbidden_ax": [
+        { "role": "dialog", "name": "112 신고 안전 안내", "severity": "HIGH", "spec_ref": "닫기 클릭 후 112 안전 안내 시트 닫힘" }
+      ],
+      "on": {
+        "LOGIN_CITIZEN_FOR_REPORT": {
+          "spec_ref": "004 US2 R3 목격 제보 작성을 위한 시민(slot 2) 로그인",
+          "action": { "type": "demo_login", "role": "USER", "slot": 2, "path": "/alerts/1", "wait_ms": 400 },
+          "target": "auth_detail_ready_for_report"
+        }
+      }
+    },
+    "auth_detail_ready_for_report": {
+      "description": "시민 로그인 완료 상태의 경보 상세 (/alerts/1)",
+      "url_regex": "^/alerts/1$",
+      "spec_ref": "004 FR-010",
+      "required_ax": [
+        { "role": "heading", "name_regex": ".+\\(.+\\)" },
+        { "role": "button", "name": "비슷한 사람 제보하기", "min_size": [44, 44] }
+      ],
+      "screenshot_node": {
+        "role": "link",
+        "name_contains": "지도 크게 보기",
+        "filename": "mbt-004-detail-minimap.png"
+      },
+      "on": {
+        "ENTER_SIGHTING_REPORT_FORM": {
+          "spec_ref": "004 FR-010 비슷한 사람 제보하기 클릭 -> /alerts/1/report 진입",
+          "action": { "type": "ax_click", "role": "button", "name": "비슷한 사람 제보하기", "wait_ms": 600 },
+          "target": "report_form_ready"
+        }
+      }
+    },
+    "report_form_ready": {
+      "description": "목격 제보 작성 화면 (/alerts/1/report, 상단 안전 경고 및 44px 터치 영역)",
+      "url_regex": "^/alerts/1/report$",
+      "spec_ref": "004 US2 R3, FR-011~013",
+      "required_ax": [
+        { "role": "statictext", "name_contains": "직접 접촉하거나 뒤쫓지 마세요", "spec_ref": "004 FR-011 제보 상단 직접 접촉 및 추적 금지 배너" },
+        {
+          "role": "checkbox",
+          "name": "옷차림이 비슷해요",
+          "states": { "checked": false },
+          "min_size": [44, 44],
+          "spec_ref": "004 US2 목격 모습 선택 체크박스 44px"
+        },
+        { "role": "button", "name": "제보 보내기", "min_size": [44, 44], "spec_ref": "004 US2 제보 보내기 버튼 44px" }
+      ],
+      "on": {
+        "SUBMIT_EMPTY_MEMO_GUARD": {
+          "spec_ref": "004 FR-012 모습 미선택 및 빈 메모 상태로 제보 보내기 클릭 -> 검증 오류 안내",
+          "action": { "type": "ax_click", "role": "button", "name": "제보 보내기", "wait_ms": 250 },
+          "target": "report_empty_memo_guard"
+        }
+      }
+    },
+    "report_empty_memo_guard": {
+      "description": "아무 모습도 고르지 않고 제출 시 빈 메모 가드 안내 노출 상태",
+      "url_regex": "^/alerts/1/report$",
+      "spec_ref": "004 FR-012",
+      "required_ax": [
+        {
+          "role": "statictext",
+          "name": "어떤 모습이었는지 하나 이상 고르거나 적어 주세요.",
+          "spec_ref": "004 FR-012 필수 목격 내용 입력 안내"
+        },
+        { "role": "button", "name": "제보 보내기", "min_size": [44, 44] }
+      ],
+      "forbidden_ax": [
+        { "role": "dialog", "name": "112 신고 안전 안내", "severity": "HIGH", "spec_ref": "004 FR-012 검증 실패 시 제출 후속 시트 미오픈" }
+      ],
+      "on": {
+        "SELECT_OUTFIT_SIMILAR_CHECKBOX": {
+          "spec_ref": "004 US2 목격 모습 체크박스(옷차림이 비슷해요) 선택",
+          "action": { "type": "ax_click", "role": "checkbox", "name": "옷차림이 비슷해요", "wait_ms": 250 },
+          "target": "report_option_selected"
+        }
+      }
+    },
+    "report_option_selected": {
+      "description": "목격 모습(옷차림이 비슷해요) 선택 완료 상태",
+      "url_regex": "^/alerts/1/report$",
+      "spec_ref": "004 US2 R3",
+      "required_ax": [
+        { "role": "checkbox", "name": "옷차림이 비슷해요", "states": { "checked": true }, "spec_ref": "004 US2 체크박스 선택 상태" },
+        { "role": "button", "name": "제보 보내기", "min_size": [44, 44] }
+      ],
+      "forbidden_ax": [
+        { "role": "statictext", "name": "어떤 모습이었는지 하나 이상 고르거나 적어 주세요.", "severity": "MEDIUM", "spec_ref": "004 US2 선택 즉시 오류 문구 해제" }
+      ],
+      "on": {
+        "SUBMIT_SIGHTING_REPORT": {
+          "spec_ref": "004 US2 R3, FR-014 제보 보내기 완료 직후 112 신고 안전 안내 자동 오픈",
+          "action": { "type": "ax_click", "role": "button", "name": "제보 보내기", "wait_ms": 750 },
+          "target": "report_submitted_auto_112_sheet"
+        }
+      }
+    },
+    "report_submitted_auto_112_sheet": {
+      "description": "제보 제출 완료 직후 자동 오픈된 112 신고 안전 안내 시트",
+      "url_regex": "^/alerts/1/report$",
+      "spec_ref": "004 FR-014",
+      "required_ax": [
+        { "role": "dialog", "name": "112 신고 안전 안내", "spec_ref": "004 FR-014 제보 전송 완료 직후 112 안전 안내 자동 열림" },
+        {
+          "role": "statictext",
+          "name_contains": "직접 데려가거나 다가가지 마세요",
+          "within": { "role": "dialog", "name": "112 신고 안전 안내" }
+        },
+        {
+          "role": "button",
+          "name": "닫기",
+          "within": { "role": "dialog", "name": "112 신고 안전 안내" },
+          "min_size": [44, 44]
+        }
+      ],
+      "on": {
+        "CLOSE_POST_REPORT_112_SHEET": {
+          "spec_ref": "004 US2 R3 자동 오픈된 112 시트 닫고 제보 완료 화면 확인",
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "닫기",
+            "within": { "role": "dialog", "name": "112 신고 안전 안내" },
+            "wait_ms": 250
+          },
+          "target": "report_submitted_done"
+        }
+      }
+    },
+    "report_submitted_done": {
+      "description": "목격 제보 제출 완료 화면 (제보를 보냈어요)",
+      "url_regex": "^/alerts/1/report$",
+      "spec_ref": "004 US2 R3, FR-013~016",
+      "required_ax": [
+        { "role": "statictext", "name": "제보를 보냈어요", "spec_ref": "004 US2 R3 제보 완료 안내 문구" },
+        { "role": "statictext", "name_contains": "112에 바로 알려 주세요", "spec_ref": "004 FR-014 완료 화면 112 신고 재안내" },
+        { "role": "button", "name": "112에 전화하기", "min_size": [44, 44] },
+        { "role": "button", "name": "경보로 돌아가기", "min_size": [44, 44] }
+      ],
+      "forbidden_ax": [
+        { "role": "dialog", "name": "112 신고 안전 안내", "severity": "HIGH" }
+      ]
+    }
+  }
+}

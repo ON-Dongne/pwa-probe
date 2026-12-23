@@ -1,0 +1,356 @@
+{
+  "id": "ondongne-005-release-purge",
+  "title": "005 공식 해제 확인 가드, 비식별 해제 감사 이력, 시민 상세 즉시 차단(404) 상태 머신",
+  "initial": "public_home_entry",
+  "setup": {
+    "initial_path": "/",
+    "clear_auth": true,
+    "geolocation_preset": "seed_yeoksam",
+    "auto_allow_os_permission": true
+  },
+  "states": {
+    "public_home_entry": {
+      "description": "비로그인 초기 홈 화면",
+      "url_regex": "^/$",
+      "spec_ref": "005 US1/US5 시연 진입점",
+      "required_ax": [
+        {
+          "role": "link",
+          "name": "홈",
+          "within": { "role": "navigation", "name": "하단 메뉴" },
+          "min_size": [44, 44]
+        }
+      ],
+      "on": {
+        "LOGIN_ADMIN_DASHBOARD": {
+          "spec_ref": "005 US1 관리자 시연 로그인 후 관제 대시보드 진입",
+          "action": {
+            "type": "demo_login",
+            "role": "ADMIN",
+            "slot": 1,
+            "path": "/admin",
+            "wait_ms": 450
+          },
+          "target": "admin_dashboard_ready"
+        }
+      }
+    },
+    "admin_dashboard_ready": {
+      "description": "관리자 대시보드 진입 완료",
+      "url_regex": "^/admin$",
+      "spec_ref": "003/005 관리자 관제 화면",
+      "required_ax": [
+        {
+          "role": "link",
+          "name": "대시보드",
+          "within": { "role": "navigation", "name": "관리자 메뉴" },
+          "min_size": [44, 44]
+        },
+        {
+          "role": "button",
+          "name": "로그아웃",
+          "min_size": [44, 44]
+        }
+      ],
+      "on": {
+        "CREATE_AND_SELECT_DISPOSABLE_ALERT": {
+          "spec_ref": "005 US1/US5 시드 경보(#1) 보존용 일회용 TEST 모의 경보 생성 및 관제 선택",
+          "action": {
+            "type": "create_disposable_mock_alert",
+            "select_in_admin": true
+          },
+          "target": "admin_disposable_selected"
+        }
+      }
+    },
+    "admin_disposable_selected": {
+      "description": "일회용 TEST 경보가 선택된 관제 화면 (공식 해제 버튼 활성)",
+      "url_regex": "^/admin$",
+      "spec_ref": "005 US1 FR-001 공식 해제 진입 버튼",
+      "required_ax": [
+        {
+          "role": "combobox",
+          "name": "관제 대상 경보 선택",
+          "min_size": [44, 44]
+        },
+        {
+          "role": "button",
+          "name": "공식 해제",
+          "min_size": [44, 44],
+          "spec_ref": "005 US1 FR-001, FR-023 공식 해제 44px 터치 영역"
+        }
+      ],
+      "forbidden_ax": [
+        {
+          "role": "dialog",
+          "name": "공식 해제 확인",
+          "severity": "MEDIUM",
+          "spec_ref": "해제 확인 모달 닫힘 상태"
+        }
+      ],
+      "on": {
+        "OPEN_RELEASE_CONFIRM_DIALOG": {
+          "spec_ref": "005 US1 FR-001 공식 해제 확인 모달 열기",
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "공식 해제",
+            "wait_ms": 300
+          },
+          "target": "release_confirm_guard"
+        }
+      }
+    },
+    "release_confirm_guard": {
+      "description": "공식 해제 확인 모달 (근거 미선택 시 해제 확정 비활성 가드)",
+      "url_regex": "^/admin$",
+      "spec_ref": "005 US1 FR-001, FR-023 비가역 경고 및 근거 선택 가드",
+      "required_ax": [
+        {
+          "role": "dialog",
+          "name": "공식 해제 확인"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "박○○",
+          "within": { "role": "dialog", "name": "공식 해제 확인" },
+          "spec_ref": "일회용 모의 경보 대상 확인 (시드 #1 비훼손 검증)"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "해제하면 되돌릴 수 없습니다",
+          "within": { "role": "dialog", "name": "공식 해제 확인" },
+          "spec_ref": "005 FR-001 비가역 파기 경고 고지"
+        },
+        {
+          "role": "radio",
+          "name": "오발령 또는 시험",
+          "within": { "role": "dialog", "name": "공식 해제 확인" },
+          "states": { "checked": false }
+        },
+        {
+          "role": "button",
+          "name": "취소",
+          "within": { "role": "dialog", "name": "공식 해제 확인" },
+          "min_size": [44, 44]
+        },
+        {
+          "role": "button",
+          "name": "해제 확정",
+          "within": { "role": "dialog", "name": "공식 해제 확인" },
+          "states": { "disabled": true },
+          "min_size": [44, 44],
+          "spec_ref": "005 FR-001 근거 선택 전 해제 확정 비활성"
+        }
+      ],
+      "screenshot_node": {
+        "role": "dialog",
+        "name": "공식 해제 확인",
+        "filename": "mbt-005-confirm-guard.png"
+      },
+      "on": {
+        "CANCEL_RELEASE_DIALOG": {
+          "spec_ref": "005 FR-001 공식 해제 확인 취소 후 복귀",
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "취소",
+            "within": { "role": "dialog", "name": "공식 해제 확인" },
+            "wait_ms": 250
+          },
+          "target": "admin_disposable_selected"
+        },
+        "SELECT_REASON_ERROR_OR_TEST": {
+          "spec_ref": "005 US1 R1 해제 근거(오발령 또는 시험) 선택",
+          "action": {
+            "type": "ax_click",
+            "role": "radio",
+            "name": "오발령 또는 시험",
+            "within": { "role": "dialog", "name": "공식 해제 확인" },
+            "wait_ms": 250
+          },
+          "target": "release_reason_selected"
+        }
+      }
+    },
+    "release_reason_selected": {
+      "description": "해제 근거 선택 완료 (해제 확정 버튼 활성화)",
+      "url_regex": "^/admin$",
+      "spec_ref": "005 US1 R1 근거 선택 후 확정 가능",
+      "required_ax": [
+        {
+          "role": "radio",
+          "name": "오발령 또는 시험",
+          "within": { "role": "dialog", "name": "공식 해제 확인" },
+          "states": { "checked": true }
+        },
+        {
+          "role": "button",
+          "name": "해제 확정",
+          "within": { "role": "dialog", "name": "공식 해제 확인" },
+          "states": { "disabled": false },
+          "min_size": [44, 44],
+          "spec_ref": "005 FR-001 근거 선택 시 해제 확정 활성"
+        }
+      ],
+      "on": {
+        "CONFIRM_OFFICIAL_RELEASE": {
+          "spec_ref": "005 US1 R1 공식 해제 확정 및 도메인별 원자료 파기 실행",
+          "action": {
+            "type": "ax_click",
+            "role": "button",
+            "name": "해제 확정",
+            "within": { "role": "dialog", "name": "공식 해제 확인" },
+            "wait_ms": 800
+          },
+          "target": "admin_release_completed"
+        }
+      }
+    },
+    "admin_release_completed": {
+      "description": "공식 해제 완료 후 모달 닫힘 및 해제 결과 배너 표시",
+      "url_regex": "^/admin$",
+      "spec_ref": "005 US1/US2 FR-011, FR-021 해제 결과 상태 표시",
+      "required_ax": [
+        {
+          "role": "region",
+          "name": "해제 결과"
+        },
+        {
+          "role": "tab",
+          "name": "해제 이력",
+          "min_size": [44, 44]
+        }
+      ],
+      "forbidden_ax": [
+        {
+          "role": "dialog",
+          "name": "공식 해제 확인",
+          "severity": "HIGH",
+          "spec_ref": "005 US1 해제 확정 뒤 확인 모달 닫힘"
+        }
+      ],
+      "on": {
+        "OPEN_RELEASE_HISTORY_TAB": {
+          "spec_ref": "005 US4 R6 해제 이력 탭 열기",
+          "action": {
+            "type": "ax_click",
+            "role": "tab",
+            "name": "해제 이력",
+            "wait_ms": 500
+          },
+          "target": "admin_release_history_audited"
+        }
+      }
+    },
+    "admin_release_history_audited": {
+      "description": "비식별 해제 감사 이력 (근거와 파기 건수만 남고 성명과 장소는 0건)",
+      "url_regex": "^/admin$",
+      "spec_ref": "005 US4 R6, FR-018~020, SC-007",
+      "required_ax": [
+        {
+          "role": "tab",
+          "name": "해제 이력",
+          "states": { "selected": true }
+        },
+        {
+          "role": "region",
+          "name": "해제 이력"
+        },
+        {
+          "role": "combobox",
+          "name": "파기 상태로 거르기",
+          "within": { "role": "region", "name": "해제 이력" },
+          "min_size": [44, 44]
+        },
+        {
+          "role": "statictext",
+          "name_contains": "근거 오발령 또는 시험",
+          "within": { "role": "region", "name": "해제 이력" },
+          "spec_ref": "005 FR-018 해제 근거 감사 기록"
+        },
+        {
+          "role": "statictext",
+          "name_regex": "경보 \\d+건\\(시도 \\d+회\\)",
+          "within": { "role": "region", "name": "해제 이력" },
+          "spec_ref": "005 FR-018 도메인별 파기 건수 및 시도 횟수 요약"
+        }
+      ],
+      "forbidden_ax": [
+        {
+          "role": "statictext",
+          "name_contains": "박○○",
+          "within": { "role": "region", "name": "해제 이력" },
+          "severity": "CRITICAL",
+          "spec_ref": "헌법 III & 005 FR-019, SC-007 해제 이력 내 마스킹 이름조차 노출 금지"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "역삼역 시연 검증 지점",
+          "within": { "role": "region", "name": "해제 이력" },
+          "severity": "CRITICAL",
+          "spec_ref": "헌법 III & 005 FR-019, SC-007 해제 이력 내 목격 주소 및 원문 노출 금지"
+        }
+      ],
+      "screenshot_node": {
+        "role": "region",
+        "name": "해제 이력",
+        "filename": "mbt-005-release-history.png"
+      },
+      "on": {
+        "OPEN_RELEASED_ALERT_AS_CITIZEN": {
+          "spec_ref": "005 US1 R1-4 해제 직후 시민 상세 URL 접근 시 즉시 차단(404)",
+          "action": {
+            "type": "navigate",
+            "path": "/alerts/{disposable_alert_id}",
+            "wait_ms": 400
+          },
+          "target": "citizen_released_alert_blocked"
+        }
+      }
+    },
+    "citizen_released_alert_blocked": {
+      "description": "해제된 경보 시민 상세 접근 차단 (종료 안내 및 식별 요소 0건)",
+      "url_regex": "^/alerts/\\d+$",
+      "spec_ref": "005 US1 R1-4, 헌법 III 해제 즉시 열람 차단",
+      "required_ax": [
+        {
+          "role": "heading",
+          "name_regex": "(종료되었거나 없는 경보|경보가 해제됐어요)",
+          "spec_ref": "005 US1 R1-4 해제 또는 종료 경보 안내 제목"
+        },
+        {
+          "role": "button",
+          "name": "다른 경보 보기",
+          "min_size": [44, 44]
+        }
+      ],
+      "forbidden_ax": [
+        {
+          "role": "image",
+          "name": "실종자 사진",
+          "severity": "CRITICAL",
+          "spec_ref": "헌법 III 해제된 경보 사진 비노출"
+        },
+        {
+          "role": "group",
+          "name": "보는 방향",
+          "severity": "CRITICAL",
+          "spec_ref": "헌법 III 해제된 경보 3D 마네킹 비노출"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "박○○",
+          "severity": "CRITICAL",
+          "spec_ref": "헌법 III 해제된 경보 실종자 성명 비노출"
+        },
+        {
+          "role": "statictext",
+          "name_contains": "역삼역 시연 검증 지점",
+          "severity": "CRITICAL",
+          "spec_ref": "헌법 III 해제된 경보 목격 장소 비노출"
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 {
   "id": "ondongne-001-citizen-alert",
-  "title": "001 시민 경보 조회 · 지도 핀(T075) · 상세 3D(앞/옆/뒤) · 404/늦은 응답 차단 상태 머신",
+  "title": "001 시민 경보 조회, 지도 핀(T075), 상세 3D(앞/옆/뒤), 404 및 늦은 응답 차단 상태 머신",
   "initial": "home_nearby",
   "setup": {
     "initial_path": "/",
@@ -14,10 +14,11 @@
       "url_regex": "^/$",
       "spec_ref": "001 US1 R1 (FR-012~014)",
       "required_ax": [
+        { "role": "heading", "name_contains": "내 주변에서", "spec_ref": "001 US1 v3-ux 주변 경보 요약 제목" },
         { "role": "statictext", "name_contains": "TEST", "spec_ref": "001 FR-004 TEST 표시" },
-        { "role": "statictext", "name_regex": "\\d+(\\.\\d+)?\\s*km", "spec_ref": "001 FR-013 거리 표시" },
+        { "role": "statictext", "name_regex": "(100m 이내|\\d+(\\.\\d+)?\\s*(m|km))", "spec_ref": "001 FR-013 거리 표시" },
         { "role": "link", "name_contains": "모의 경보", "min_size": [44, 44], "spec_ref": "001 FR-004 카드 TEST 배지(aria-label 모의 경보)" },
-        { "role": "button", "name_contains": "상세 보기", "min_size": [44, 44], "spec_ref": "001 US2 T075 지도 핀 44px·낭독 이름" }
+        { "role": "button", "name_contains": "상세 보기", "min_size": [44, 44], "spec_ref": "001 US2 T075 지도 핀 44px 및 낭독 이름" }
       ],
       "on": {
         "TAP_MAP_PIN": {
@@ -47,11 +48,11 @@
       "url_regex": "^/alerts/\\d+$",
       "spec_ref": "001 US2 R3 (FR-015~017, 헌법 II)",
       "required_ax": [
-        { "role": "heading", "name": "실종자 상세" },
+        { "role": "heading", "name_regex": ".+\\(.+\\)", "spec_ref": "001 US2 v3-ux 상세 헤더(비식별 이름, 성별, 나이)" },
         { "role": "image", "name": "실종자 사진" },
         { "role": "statictext", "name_contains": "참고용 착의 모델", "spec_ref": "헌법 II & 001 T042" },
         { "role": "statictext", "name_contains": "얼굴 비재현", "spec_ref": "헌법 II & 001 T042" },
-        { "role": "statictext", "name_contains": "TEST · 모의 발령", "spec_ref": "001 T038/T045 출처" },
+        { "role": "statictext", "name_contains": "모의 발령", "spec_ref": "001 T038/T045 출처" },
         {
           "role": "button",
           "name": "앞",
@@ -180,7 +181,7 @@
       "url_regex": "^/$",
       "spec_ref": "001 US1 R2-4",
       "required_ax": [
-        { "role": "statictext", "name_contains": "진행 중인 경보가 없" }
+        { "role": "heading", "name_contains": "경보가 없어요" }
       ],
       "forbidden_ax": [
         { "role": "link", "name_contains": "TEST", "severity": "HIGH", "spec_ref": "반경 밖 경보 노출 금지" }
@@ -197,7 +198,7 @@
       "url_regex": "^/alerts/99999$",
       "spec_ref": "001 US3 R4-2 (FR-019)",
       "required_ax": [
-        { "role": "statictext", "name_contains": "종료되었거나 없는 경보" }
+        { "role": "heading", "name_contains": "종료되었거나 없는 경보" }
       ],
       "forbidden_ax": [
         { "role": "image", "name": "실종자 사진", "spec_ref": "헌법 III 해제/부재 시 사진 비노출" },

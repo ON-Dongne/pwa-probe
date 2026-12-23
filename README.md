@@ -1,57 +1,72 @@
-# ON동네 PWA Probe (`pwa-probe`) — CAKE + Nebula 아키텍처
+# ON동네 PWA Probe (`pwa-probe`) - 2-Tier CAKE + Nebula 아키텍처
 
-토스 TMC25 **『케이크(CAKE)』**와 토스 디바이스 팜 **『네뷸라(Nebula)』**의 핵심 메커니즘 3가지를 **ON동네 Vue PWA**에 맞게 구현한 하이브리드 검증 엔진입니다.
+토스 TMC25 **『케이크(CAKE)』**와 토스 디바이스 팜 **『네뷸라(Nebula)』**의 핵심 메커니즘을 **실기기 USB 연결 없이도 100% 자동화 가능한 2-Tier 구조**로 구현한 ON동네 PWA 검증 엔진입니다.
 
-1. **CSS 셀렉터 0% 순수 접근성 트리 엔진 ([ax_engine.py](ond_probe/ax_engine.py))**
-   - `.card`, `.pin`, `data-testid` 같은 CSS/속성 셀렉터를 단 한 줄도 쓰지 않고 오직 **CDP `Accessibility.getFullAXTree`의 `(role, name, states, within landmark)`** 와 `backendDOMNodeId` 기반 `DOM.getContentQuads` · `DOM.getNodeForLocation`(순수 CDP 가려짐 히트 테스트) · `Input.dispatchMouseEvent` · `Page.captureScreenshot(clip)` 조합으로만 조작·검증·캡처합니다.
-2. **선언형 JSON 상태 머신 MBT 러너 ([mbt_runner.py](ond_probe/mbt_runner.py) + [models/](models/))**
-   - 시나리오를 파이썬 절차 코드로 하드코딩하지 않고, XState 스타일의 JSON 상태 그래프([001-citizen-alert.json](models/001-citizen-alert.json), [002-search-lifecycle.json](models/002-search-lifecycle.json))로 선언하면 **BFS 엣지 커버리지 플래너**가 모든 상태 전이 경로를 자동 계획·순회하고 `stateDiagram-v2` 다이어그램을 생성합니다.
-3. **Appium 없는 Stateless ADB + Android OS `uiautomator` 네이티브 제어 ([adb_bridge.py](ond_probe/adb_bridge.py), [android_uiauto.py](ond_probe/android_uiauto.py))**
-   - `adb reverse`(HTTPS 배포 전 실기기 `localhost` Secure Context 개통) + `adb forward`(모바일 Chrome CDP 직결)뿐 아니라, 브라우저 밖의 **안드로이드 시스템 위치 권한 팝업·PWA 홈 화면 설치 시트**까지 `adb uiautomator dump` + `input tap`으로 지연 없이 제어합니다.
+## 0. 왜 2-Tier(PC 에뮬레이션 + 헤드리스 Android ADB)인가?
+
+| 구분 | Tier 1: Fast Gate (`--target emulate`, 기본값) | Tier 2: OS Gate (`--target adb --auto-emulator --cleanup-adb`) |
+| --- | --- | --- |
+| 구동 대상 | PC 헤드리스 Chrome CDP (`360x800`, DPR 3) | 포터블 헤드리스 Android Emulator (`emulator-5554`, API 34, `1080x2400 @ 480dpi`) + 실제 Android `com.android.chrome` APK |
+| 기동 속도 | **약 0.4초** (`adb.exe` 미기동, 백그라운드 상주 0개) | 부팅 약 20~35초 -> 검증 완료 즉시 에뮬레이터와 `adb.exe` 자동 종료 (`Zero-Background`) |
+| 담당 범위 | CSS 셀렉터 0% 순수 접근성 트리 상태 머신(`001`, `002`), 360px 넘침/가려짐 스모크, Three.js 3D 시점/메모리 감사 | PC Chrome이 흉내 낼 수 없는 **Android OS 네이티브 위치 권한 팝업(`uiautomator`)**, **하드웨어 전원 슬립/복귀(`KEYCODE_SLEEP`/`WAKEUP`)**, **OS Wi-Fi/터널 단절 복구(`svc wifi disable`)**, **실제 모바일 Chrome 100dvh 렌더링** |
 
 ---
 
-## 1. 핵심 명령어
+## 1. 핵심 구성 요소
+
+1. **CSS 셀렉터 0% 순수 접근성 트리 엔진 ([ax_engine.py](ond_probe/ax_engine.py))**
+   - `.card`, `.pin`, `data-testid` 같은 CSS/속성 셀렉터를 단 한 줄도 쓰지 않고 오직 **CDP `Accessibility.getFullAXTree`의 `(role, name, states, within landmark)`** 와 `backendDOMNodeId` 기반 `DOM.getContentQuads`, `DOM.getNodeForLocation`(순수 CDP 가려짐 히트 테스트), `Input.dispatchMouseEvent`, `Page.captureScreenshot(clip)` 조합으로만 조작, 검증, 캡처합니다.
+2. **선언형 JSON 상태 머신 MBT 러너 ([mbt_runner.py](ond_probe/mbt_runner.py) + [models/](models/))**
+   - 시나리오를 파이썬 절차 코드로 하드코딩하지 않고, XState 스타일의 JSON 상태 그래프(`001` 시민 경보, `002` 시민 수색, `003` 공공 경보 정밀도/관제 가드, `004` 밀집도/제보/112 안전 안내, `005` 공식 해제/비식별 이력, `006` 5연령 41파츠 GLB 마네킹)로 선언하면 **BFS 엣지 커버리지 플래너**가 모든 상태 전이 경로를 자동 계획, 순회하고 `stateDiagram-v2` 다이어그램을 생성합니다.
+3. **포터블 헤드리스 에뮬레이터 & Stateless ADB 제어 ([emulator_manager.py](ond_probe/emulator_manager.py), [adb_bridge.py](ond_probe/adb_bridge.py), [android_uiauto.py](ond_probe/android_uiauto.py), [os_adb_runner.py](ond_probe/os_adb_runner.py))**
+   - Android Studio나 관리자 권한 없이 `.tools/android-sdk` 및 `.tools/avd`에 포터블 에뮬레이터를 구성합니다.
+   - `adb reverse`(HTTPS 배포 전 `localhost` Secure Context 개통) + `adb forward`(모바일 Chrome CDP 직결) + `adb emu geo fix`(가상 GPS 위성 좌표 주입) + `adb uiautomator dump` / `input tap`(시스템 권한 팝업 제어)으로 실기기 없이도 OS 경계를 완결 검증합니다.
+
+---
+
+## 2. 실행 명령어
+
+### A. Tier 1 — 상시 빠른 검증 (`--target emulate`, 백그라운드 ADB 없음)
 
 ```powershell
 cd C:\Users\SSAFY\Dev\SSAFY\finalproject\pwa-probe
 
-# 환경 및 포터블 ADB 상태 점검
+# 환경 점검
 python probe.py doctor
 
-# [CAKE 1] 현재 화면의 순수 CDP 접근성 트리(role, name, states, within, 터치 크기) 덤프 -> 모델 작성용
-python probe.py ax-dump --url https://ondongne.site --route /alerts/1 --no-auto-server
-
-# [CAKE 2] CSS 셀렉터 0% 선언형 상태 머신(MBT) 실행 (별칭: 001, 002 또는 models/*.json)
-python probe.py model 001 --url https://ondongne.site --no-auto-server
-python probe.py model 002
-
-# [Stage 0] 노이즈 0건 빠른 생존성·360px 잘림/가려짐 스모크 체크
+# [Stage 0] 360px 잘림/가려짐/런타임 예외 5초 스모크 체크
 python probe.py smoke
 
-# [Stage 1] 360px UI·접근성 전수 스캔 & 모바일 4x CPU 감속 / Three.js 유휴 루프·메모리 / PWA 감사
-python probe.py ui
-python probe.py perf --preview
+# [CAKE] CSS 셀렉터 0% 선언형 상태 머신(MBT) 001~006 개별 또는 전 명세 통합 실행
+python probe.py model 001
+python probe.py model 002
+python probe.py model 003
+python probe.py model 004
+python probe.py model 005
+python probe.py model 006
+python probe.py models-all
+
+# [CAKE] 현재 화면의 순수 CDP 접근성 트리 덤프
+python probe.py ax-dump --route /alerts/1
 ```
 
----
-
-## 2. 안드로이드 실기기 직결 (`--target adb`, Nebula 모드)
+### B. Tier 2 — 실기기 없는 헤드리스 Android Emulator + Stateless ADB 검증
 
 ```powershell
-# 1) 포터블 Google Android Platform-Tools 설치 (.tools/platform-tools/adb.exe)
-powershell -ExecutionPolicy Bypass -File .\scripts\install-adb.ps1
+# 1) 최초 1회: 포터블 Android SDK + Emulator + AVD(ondongne_api34, 360x800) 자동 설치
+powershell -ExecutionPolicy Bypass -File .\scripts\install-emulator.ps1
 
-# 2) USB 디버깅 연결 후 Secure Context(5173/4173/8080) + Chrome CDP(9222) 개통
-python probe.py adb-setup --url http://localhost:5173
+# 2) 헤드리스 에뮬레이터 자동 부팅 -> OS 4대 시나리오(권한/슬립/네트워크단절/모바일APK) 검증 -> 에뮬레이터 & adb.exe 완전 종료
+python probe.py os-e2e --auto-emulator --cleanup-adb
 
-# 3) 실기기 OS 네이티브 화면(uiautomator) 조회 및 시스템 위치 권한 팝업 자동 허용
-python probe.py adb-ui
-python probe.py adb-ui --allow-perm
+# 3) 동일한 선언형 상태 머신(001, 002)을 실제 Android Chrome APK 위에서 그대로 실행 후 종료
+python probe.py model 001 --auto-emulator --cleanup-adb
+python probe.py model 002 --auto-emulator --cleanup-adb
 
-# 4) 동일한 선언형 상태 머신(MBT)을 실제 안드로이드 휴대폰 Chrome 위에서 그대로 실행
-python probe.py model 001 --target adb
-python probe.py model 002 --target adb
+# (선택) 여러 명령을 연속 실행할 때 수동으로 띄우고 내리기
+python probe.py emulator-up
+python probe.py os-e2e --target adb
+python probe.py emulator-down
 ```
 
 ---
@@ -63,44 +78,26 @@ python probe.py model 002 --target adb
 | 판정 | 뜻 |
 | --- | --- |
 | `PASS` | 조작 성공, 도착 상태 검증 통과 |
-| `FAIL` | 도착은 했지만 필수·금지 노드, 헤더, 런타임 검사가 어긋남 (그 상태에서 계속 진행) |
-| `PENDING` | FAIL·ERROR지만 `pending_until`에 적은 작업이 tasks.md에서 아직 `[ ]` |
+| `FAIL` | 도착은 했지만 필수/금지 노드, 헤더, 런타임 검사가 어긋남 (그 상태에서 계속 진행) |
+| `PENDING` | FAIL 또는 ERROR지만 `pending_until`에 적은 작업이 tasks.md에서 아직 `[ ]` |
 | `ERROR` | 조작이 안 됐거나 엉뚱한 화면에 도착함 |
 | `FLAKY` | 앞서 통과한 전이가 다시 지날 때 다른 화면으로 감 |
 | `BLOCKED` | 앞선 ERROR를 거치지 않고는 닿을 수 없어 못 봄 |
 
-`pending_until`은 `["001:T047", "002:T040"]`처럼 적습니다. 러너가 `artifact/specs/<번호>-*/tasks.md`의 체크 표시를 직접 읽으므로, 작업이 `[X]`가 되는 순간부터 같은 실패가 진짜 FAIL·ERROR로 바뀝니다. 표시를 손으로 떼지 않아도 됩니다. 붙이는 자리에 따라 덮는 범위가 다릅니다.
-
-| 자리 | 덮는 범위 |
-| --- | --- |
-| 전이(`on.<이벤트>`) | 전이 전체. 누를 버튼이 아직 없어 조작이 실패해도 PENDING |
-| 상태 | 조작이 된 뒤의 결과만. 버튼을 못 찾은 실패는 그대로 ERROR (다른 실패를 '구현 전'으로 가리지 않기 위해) |
-| `required_ax` 항목 하나 | 그 항목만. 나머지 검사는 그대로 판정 |
-
-모델을 쓸 때는 추측하지 말고 `ax-dump`로 실제 역할·이름을 보고 적습니다. Chrome은 `<img>`를 `image`로 내보냅니다(`img`로 적어도 엔진이 맞춰 줌). 트리에 없는 역할 이름은 실행 전에 `MBT-MODEL-ROLE-*`로 막습니다. 금지 검사(`forbidden_ax`)가 아무것과도 안 맞아 늘 통과하는 일을 막기 위해서입니다.
-
-## 4. 로컬 전체 스택에서 돌리기 (2026-12-21 검증)
+## 4. 로컬 전체 스택에서 돌리기
 
 ```bash
-# 1) DB — Docker는 WSL 안에 있음
+# 1) DB - Docker는 WSL 안에 있음
 wsl -e sh -c 'cd /mnt/c/Users/SSAFY/Dev/SSAFY/finalproject/backend && docker compose up -d db'
 
-# 2) 백엔드 — 기본 java가 1.8이라 JDK 21을 지정 (local 프로필은 시험용 로그인 켜짐)
+# 2) 백엔드 - 기본 java가 1.8이라 JDK 21을 지정 (local 프로필은 시험용 로그인 켜짐)
 cd ../backend && JAVA_HOME="C:/Users/SSAFY/.jdks/ms-21.0.12.1" ./gradlew.bat bootRun
 
-# 3) 프론트 — 여러 번 돌릴 땐 직접 띄워 두고 --no-auto-server
+# 3) 프론트 - 여러 번 돌릴 땐 직접 띄워 두고 --no-auto-server
 cd ../frontend && cmd //c "npx vite --port 5173 --strictPort"
 
-# 4) 모델 실행 — Git Bash에서는 MSYS_NO_PATHCONV=1 필수
-#    (없으면 --route /alerts/1 이 C:/Program Files/Git/alerts/1 로 바뀌어 홈이 덤프됨)
+# 4) Tier 1 & Tier 2 실행 (Git Bash에서는 MSYS_NO_PATHCONV=1 필수)
 MSYS_NO_PATHCONV=1 python probe.py model 001 --url http://localhost:5173 --no-auto-server
 MSYS_NO_PATHCONV=1 python probe.py model 002 --url http://localhost:5173 --no-auto-server
+MSYS_NO_PATHCONV=1 python probe.py os-e2e --url http://localhost:5173 --no-auto-server --auto-emulator --cleanup-adb
 ```
-
-- vite dev에 붙는 Vue DevTools 패널은 하단 가운데에 떠서 하단 탭과 고정 버튼의 클릭을 먹습니다. 세션이 자동으로 숨깁니다 (`vite-error-overlay`는 진짜 빌드 오류라 숨기지 않음).
-- 002는 서버에 수색 세션을 남깁니다. 다음 실행에서 버튼이 "수색 이어하기"가 되어도 모델이 받도록 되어 있습니다.
-- 콘솔 원좌표 검사 중 `[Vue warn]` 컴포넌트 추적에 찍힌 값은 개발 빌드 전용이라 LOW로 내립니다.
-
-## 5. CSS 셀렉터 0%의 범위
-
-`model`, `mr-001`, `ax-dump`(= `ax_engine.py` + `mbt_runner.py`)만 접근성 트리로 동작합니다. `ui`, `track`, `perf`, `smoke`, `explore`는 예전 Playwright 스크립트라 아직 DOM 셀렉터를 씁니다.
