@@ -69,6 +69,16 @@ python probe.py os-e2e --target adb
 python probe.py emulator-down
 ```
 
+### C. 실시간 디바이스 팜 관제 웹 대시보드 (`live`, Nebula + CAKE 콘솔)
+
+```powershell
+# 브라우저(http://127.0.0.1:7700)를 자동으로 열고 실시간 단말 스트리밍 + 터치 파동 + 상태 머신 점등 주행 시작
+python probe.py live
+
+# 시작하자마자 헤드리스 Android 14 에뮬레이터 + ADB OS 4대 시나리오를 실시간 프레임버퍼 스트리밍으로 관전
+python probe.py live --autostart os-e2e
+```
+
 ---
 
 ## 3. 모델 실행 결과 읽는 법 (`model`, `mr-001`)

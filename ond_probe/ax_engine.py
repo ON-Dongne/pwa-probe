@@ -330,6 +330,40 @@ class PureAXEngine:
 
         # 가려짐을 확인한 바로 그 정수 좌표로 누른다. 소수점 좌표로 누르면 경계에 걸친 레이어가 클릭을 먹을 수 있다.
         x, y = int(round(box.cx)), int(round(box.cy))
+        try:
+            from .live_hub import LIVE_HUB
+
+            if LIVE_HUB.enabled:
+                metrics = await self.cdp.send("Page.getLayoutMetrics")
+                vv = metrics.get("cssVisualViewport") or {}
+                vw = float(vv.get("clientWidth") or 360.0)
+                vh = float(vv.get("clientHeight") or 800.0)
+                LIVE_HUB.emit(
+                    "tap",
+                    {
+                        "layer": "web-ax",
+                        "role": target.role,
+                        "name": target.name,
+                        "x": x,
+                        "y": y,
+                        "vw": vw,
+                        "vh": vh,
+                        "box": {
+                            "left": box.left,
+                            "top": box.top,
+                            "width": box.width,
+                            "height": box.height,
+                        },
+                    },
+                )
+                LIVE_HUB.log(
+                    "AX-CLICK",
+                    f"{target.role}('{target.name}') 탭 ({box.width}x{box.height}px, 가림 없음)",
+                    detail=f"pos=({x}, {y})",
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
         for ev_type, btn, click_cnt in (
             ("mouseMoved", "none", 0),
             ("mousePressed", "left", 1),

@@ -864,6 +864,37 @@ class DeclarativeMBTRunner:
         initial = str(model["initial"])
         edges = model_edges(model)
 
+        from .live_hub import LIVE_HUB
+
+        if LIVE_HUB.enabled:
+            LIVE_HUB.emit(
+                "model_init",
+                {
+                    "modelId": model_id,
+                    "title": str(model.get("title", model_id)),
+                    "initial": initial,
+                    "states": [
+                        {
+                            "id": s_name,
+                            "description": str(s_def.get("description", "")),
+                            "specRef": str(s_def.get("spec_ref", "")),
+                        }
+                        for s_name, s_def in states.items()
+                    ],
+                    "edges": [
+                        {
+                            "id": f"{s}::{ev}::{d}",
+                            "from": s,
+                            "event": ev,
+                            "to": d,
+                            "specRef": str((states[s].get("on") or {}).get(ev, {}).get("spec_ref", "")),
+                        }
+                        for (s, ev, d) in edges
+                    ],
+                },
+            )
+            LIVE_HUB.log("MODEL", f"선언형 상태 머신 로드: {model_id} (상태 {len(states)}개, 전이 {len(edges)}개)")
+
         findings: list[Finding] = lint_model(model)
         results: dict[Edge, str] = {}
         broken: set[Edge] = set()
@@ -907,10 +938,19 @@ class DeclarativeMBTRunner:
                     await self._reset_to_initial(model)
                     resets += 1
                     cur = initial
+                    if LIVE_HUB.enabled:
+                        LIVE_HUB.emit("state_update", {"state": initial, "status": "active"})
+                        LIVE_HUB.log("RESET", f"초기 상태 `{initial}` 진입 (reset #{resets})")
                     if initial not in verified_states:
                         init_findings = await self._verify_state(model_id, initial, states[initial])
                         findings.extend(init_findings)
                         verified_states.add(initial)
+                        if LIVE_HUB.enabled:
+                            LIVE_HUB.emit(
+                                "state_update",
+                                {"state": initial, "status": "failed" if init_findings else "verified"},
+                            )
+                            await LIVE_HUB.pace(0.7)
                         if any(f.id.startswith("MBT-URL-") for f in init_findings):
                             # 시작 화면부터 엉뚱하면 어떤 전이도 믿을 수 없다
                             for e in pending:
@@ -919,6 +959,20 @@ class DeclarativeMBTRunner:
 
                 for step in prefix + [target]:
                     is_target = step == target
+                    edge_id = f"{step[0]}::{step[1]}::{step[2]}"
+                    if LIVE_HUB.enabled:
+                        LIVE_HUB.emit(
+                            "edge_active",
+                            {
+                                "id": edge_id,
+                                "from": step[0],
+                                "event": step[1],
+                                "to": step[2],
+                                "fullVerify": is_target,
+                            },
+                        )
+                        if is_target:
+                            LIVE_HUB.log("TRANSITION", f"{step[0]} --({step[1]})--> {step[2]}")
                     status, step_findings, reached = await self._take_edge(
                         model_id, step, states, full_verify=is_target
                     )
@@ -927,8 +981,45 @@ class DeclarativeMBTRunner:
                         results[step] = status
                         if reached:
                             verified_states.add(step[2])
+                        if LIVE_HUB.enabled:
+                            LIVE_HUB.emit(
+                                "edge_result",
+                                {"id": edge_id, "from": step[0], "event": step[1], "to": step[2], "result": status},
+                            )
+                            LIVE_HUB.emit(
+                                "state_update",
+                                {
+                                    "state": step[2],
+                                    "status": "verified" if status in ("PASS", "PENDING") else "failed",
+                                },
+                            )
+                            passed_so_far = sum(1 for v in results.values() if v == "PASS")
+                            failed_so_far = sum(1 for v in results.values() if v in ("FAIL", "ERROR"))
+                            LIVE_HUB.emit(
+                                "status",
+                                {
+                                    "passed": passed_so_far,
+                                    "failed": failed_so_far,
+                                    "total": len(edges),
+                                },
+                            )
+                            LIVE_HUB.log(
+                                "RESULT",
+                                f"[{status}] {step[0]} --({step[1]})--> {step[2]}",
+                                level="pass" if status == "PASS" else ("warn" if status == "PENDING" else "fail"),
+                            )
+                            await LIVE_HUB.pace(1.0)
                     elif not reached:
                         results[step] = "FLAKY"
+                        if LIVE_HUB.enabled:
+                            LIVE_HUB.emit(
+                                "edge_result",
+                                {"id": edge_id, "from": step[0], "event": step[1], "to": step[2], "result": "FLAKY"},
+                            )
+                    else:
+                        if LIVE_HUB.enabled:
+                            LIVE_HUB.emit("state_update", {"state": step[2], "status": "active"})
+                            await LIVE_HUB.pace(0.35)
                     if not reached:
                         # 어디에 있는지 모르니 이 전이는 경로 계산에서 빼고 다음엔 처음부터 다시 간다
                         broken.add(step)

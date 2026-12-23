@@ -135,8 +135,32 @@ class AndroidUIAutomator:
             )
         return nodes
 
-    def tap(self, x: int, y: int) -> None:
+    def tap(self, x: int, y: int, *, label: str = "", matched_by: str = "") -> None:
         dev = self.adb.pick_ready_device()
+        try:
+            from .live_hub import LIVE_HUB
+
+            if LIVE_HUB.enabled:
+                LIVE_HUB.emit(
+                    "tap",
+                    {
+                        "layer": "android-os",
+                        "role": "os-native",
+                        "name": label or matched_by or "OS UI Tap",
+                        "x": x,
+                        "y": y,
+                        "vw": 1080.0,
+                        "vh": 2400.0,
+                    },
+                )
+                LIVE_HUB.log(
+                    "OS-UIAUTO",
+                    f"Android OS 네이티브 터치: '{label or matched_by}'",
+                    level="os",
+                    detail=f"adb input tap {x} {y}",
+                )
+        except Exception:  # noqa: BLE001
+            pass
         self.adb._run(["shell", "input", "tap", str(x), str(y)], serial=dev.serial, timeout=5.0)
 
     def find_and_tap(
@@ -156,7 +180,7 @@ class AndroidUIAutomator:
             for n in nodes:
                 if n.enabled and rid in n.resource_id:
                     cx, cy = n.center
-                    self.tap(cx, cy)
+                    self.tap(cx, cy, label=n.label, matched_by=f"resource-id:{rid}")
                     return {
                         "package": n.package,
                         "matchedBy": f"resource-id:{rid}",
@@ -169,7 +193,7 @@ class AndroidUIAutomator:
             for n in nodes:
                 if n.enabled and (n.text == kw or n.content_desc == kw):
                     cx, cy = n.center
-                    self.tap(cx, cy)
+                    self.tap(cx, cy, label=n.label, matched_by=f"text:{kw}")
                     return {
                         "package": n.package,
                         "matchedBy": f"text:{kw}",
@@ -182,7 +206,7 @@ class AndroidUIAutomator:
             for n in nodes:
                 if n.enabled and (text_contains in n.text or text_contains in n.content_desc):
                     cx, cy = n.center
-                    self.tap(cx, cy)
+                    self.tap(cx, cy, label=n.label, matched_by=f"contains:{text_contains}")
                     return {
                         "package": n.package,
                         "matchedBy": f"contains:{text_contains}",

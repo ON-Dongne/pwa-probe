@@ -1,0 +1,1163 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>ON동네 Device Farm - Nebula + CAKE Live Console</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+
+      --bg-light: #f3f5f9;
+      --bg-dark: #0b0f17;
+      --panel-light: #ffffff;
+      --panel-dark: #131a26;
+      --panel-sub-light: #f8fafc;
+      --panel-sub-dark: #192233;
+      --ink-light: #0f172a;
+      --ink-dark: #eef2ff;
+      --mute-light: #475569;
+      --mute-dark: #94a3b8;
+      --line-light: #dbe2ee;
+      --line-dark: #253248;
+
+      --brand-light: #1d4ed8;
+      --brand-dark: #3b82f6;
+      --ok-light: #059669;
+      --ok-dark: #10b981;
+      --active-light: #d97706;
+      --active-dark: #f59e0b;
+      --danger-light: #dc2626;
+      --danger-dark: #ef4444;
+      --os-light: #7c3aed;
+      --os-dark: #a78bfa;
+
+      --bg: var(--bg-dark);
+      --panel: var(--panel-dark);
+      --panel-sub: var(--panel-sub-dark);
+      --ink: var(--ink-dark);
+      --mute: var(--mute-dark);
+      --line: var(--line-dark);
+      --brand: var(--brand-dark);
+      --ok: var(--ok-dark);
+      --active: var(--active-dark);
+      --danger: var(--danger-dark);
+      --os: var(--os-dark);
+      --scrollbar-track: #131a26;
+      --scrollbar-thumb: #475569;
+
+      @media (prefers-color-scheme: light) {
+        --bg: var(--bg-light);
+        --panel: var(--panel-light);
+        --panel-sub: var(--panel-sub-light);
+        --ink: var(--ink-light);
+        --mute: var(--mute-light);
+        --line: var(--line-light);
+        --brand: var(--brand-light);
+        --ok: var(--ok-light);
+        --active: var(--active-light);
+        --danger: var(--danger-light);
+        --os: var(--os-light);
+        --scrollbar-track: #e2e8f0;
+        --scrollbar-thumb: #64748b;
+      }
+
+      @supports (color: light-dark(white, black)) {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --panel: light-dark(var(--panel-light), var(--panel-dark));
+        --panel-sub: light-dark(var(--panel-sub-light), var(--panel-sub-dark));
+        --ink: light-dark(var(--ink-light), var(--ink-dark));
+        --mute: light-dark(var(--mute-light), var(--mute-dark));
+        --line: light-dark(var(--line-light), var(--line-dark));
+        --brand: light-dark(var(--brand-light), var(--brand-dark));
+        --ok: light-dark(var(--ok-light), var(--ok-dark));
+        --active: light-dark(var(--active-light), var(--active-dark));
+        --danger: light-dark(var(--danger-light), var(--danger-dark));
+        --os: light-dark(var(--os-light), var(--os-dark));
+        --scrollbar-track: light-dark(#e2e8f0, #131a26);
+        --scrollbar-thumb: light-dark(#64748b, #475569);
+      }
+
+      accent-color: var(--brand);
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Pretendard", "Malgun Gothic", system-ui, -apple-system, sans-serif;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-title span {
+      color: var(--brand);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid var(--line);
+      background: var(--panel-sub);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--mute);
+    }
+
+    .dot.live {
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+      animation: pulseDot 1.4s infinite ease-in-out;
+    }
+
+    .dot.busy {
+      background: var(--active);
+      box-shadow: 0 0 8px var(--active);
+      animation: pulseDot 0.9s infinite ease-in-out;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.65; }
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button.ctrl {
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--panel-sub);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+
+    button.ctrl:hover:not(:disabled) {
+      border-color: var(--brand);
+    }
+
+    button.ctrl:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    button.ctrl.primary {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #ffffff;
+    }
+
+    button.ctrl.os-btn {
+      background: var(--os);
+      border-color: var(--os);
+      color: #ffffff;
+    }
+
+    button.ctrl:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .speed-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--panel-sub);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .speed-box input[type="range"] {
+      width: 96px;
+      cursor: pointer;
+    }
+
+    @supports not (accent-color: #1d4ed8) {
+      .speed-box input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        height: 6px;
+        border-radius: 4px;
+        background: var(--line);
+      }
+      .speed-box input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--brand);
+      }
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 380px minmax(420px, 1fr) 390px;
+      gap: 14px;
+      padding: 14px 18px;
+      min-height: 0;
+      height: calc(100dvh - 58px);
+    }
+
+    @media (max-width: 1220px) {
+      .workspace {
+        grid-template-columns: 340px 1fr;
+        height: auto;
+      }
+      .col-logs {
+        grid-column: 1 / -1;
+        height: 360px;
+      }
+    }
+
+    .pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      content-visibility: auto;
+      contain-intrinsic-size: auto 360px auto 760px;
+    }
+
+    @supports not (content-visibility: auto) {
+      .pane {
+        contain: layout style paint;
+      }
+    }
+
+    .pane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel-sub);
+    }
+
+    .pane-head h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .sub-badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--mute);
+    }
+
+    /* Left Pane: Smartphone Device Wall */
+    .device-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    .phone-bezel {
+      position: relative;
+      height: min(100%, 660px);
+      aspect-ratio: 9 / 20;
+      border-radius: 34px;
+      padding: 10px;
+      background: #090d14;
+      border: 3px solid #2d3a52;
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .phone-notch {
+      width: 72px;
+      height: 5px;
+      border-radius: 99px;
+      background: #273248;
+      margin: 0 auto 6px;
+      flex: none;
+    }
+
+    .phone-screen {
+      position: relative;
+      flex: 1;
+      border-radius: 22px;
+      overflow: hidden;
+      background: #0f172a;
+      display: grid;
+      place-items: center;
+    }
+
+    .phone-screen img {
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      display: none;
+      user-select: none;
+    }
+
+    .phone-empty {
+      padding: 20px;
+      text-align: center;
+      color: #94a3b8;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .overlay-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .ax-highlight {
+      position: absolute;
+      border: 2px solid #10b981;
+      background: rgba(16, 185, 129, 0.16);
+      border-radius: 6px;
+      transition: opacity 0.35s ease;
+    }
+
+    .ax-label {
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 3px);
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #059669;
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 800;
+      white-space: nowrap;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tap-ring {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      margin-left: -17px;
+      margin-top: -17px;
+      border-radius: 50%;
+      border: 3px solid #f59e0b;
+      background: rgba(245, 158, 11, 0.28);
+      animation: rippleOut 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .tap-ring.os {
+      border-color: #a78bfa;
+      background: rgba(167, 139, 250, 0.32);
+    }
+
+    @keyframes rippleOut {
+      0% { transform: scale(0.35); opacity: 1; }
+      70% { transform: scale(1.45); opacity: 0.85; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+
+    .device-footer {
+      width: 100%;
+      display: grid;
+      gap: 6px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--panel-sub);
+      border: 1px solid var(--line);
+      font-size: 12px;
+    }
+
+    .device-meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 99px;
+      background: var(--line);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--ok);
+      transition: width 0.25s ease;
+    }
+
+    /* Center Pane: CAKE Live State Machine Graph */
+    .graph-body {
+      flex: 1;
+      display: grid;
+      grid-template-rows: minmax(280px, 1fr) 210px;
+      min-height: 0;
+    }
+
+    .svg-wrap {
+      position: relative;
+      overflow: auto;
+      padding: 10px;
+      display: grid;
+      place-items: center;
+      scrollbar-width: thin;
+    }
+
+    svg#mbt-svg {
+      width: 100%;
+      height: 100%;
+      min-height: 280px;
+    }
+
+    .edge-path {
+      fill: none;
+      stroke: var(--mute);
+      stroke-width: 1.8;
+      opacity: 0.45;
+      transition: stroke 0.2s, opacity 0.2s, stroke-width 0.2s;
+    }
+
+    .edge-path.active {
+      stroke: var(--active);
+      stroke-width: 3.2;
+      opacity: 1;
+      stroke-dasharray: 8 5;
+      animation: dashFlow 0.6s linear infinite;
+    }
+
+    .edge-path.PASS {
+      stroke: var(--ok);
+      stroke-width: 2.5;
+      opacity: 0.95;
+    }
+
+    .edge-path.FAIL, .edge-path.ERROR {
+      stroke: var(--danger);
+      stroke-width: 2.8;
+      opacity: 1;
+    }
+
+    @keyframes dashFlow {
+      to { stroke-dashoffset: -26; }
+    }
+
+    .state-rect {
+      fill: var(--panel-sub);
+      stroke: var(--line);
+      stroke-width: 1.8;
+      rx: 10;
+      transition: stroke 0.2s, fill 0.2s;
+    }
+
+    .state-node.active .state-rect {
+      stroke: var(--active);
+      stroke-width: 3;
+      filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.45));
+    }
+
+    .state-node.verified .state-rect {
+      stroke: var(--ok);
+      stroke-width: 2.4;
+    }
+
+    .state-node.failed .state-rect {
+      stroke: var(--danger);
+      stroke-width: 2.6;
+    }
+
+    .state-title {
+      fill: var(--ink);
+      font-size: 11.5px;
+      font-weight: 800;
+    }
+
+    .state-desc {
+      fill: var(--mute);
+      font-size: 10px;
+    }
+
+    .edge-table-wrap {
+      border-top: 1px solid var(--line);
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+
+    table.edge-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+
+    table.edge-table th {
+      position: sticky;
+      top: 0;
+      background: var(--panel-sub);
+      color: var(--mute);
+      text-align: left;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    table.edge-table td {
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    tr.edge-row.active {
+      background: rgba(245, 158, 11, 0.14);
+    }
+
+    .badge-res {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-size: 10.5px;
+      font-weight: 800;
+    }
+
+    .badge-res.PASS { background: rgba(16, 185, 129, 0.18); color: var(--ok); }
+    .badge-res.ACTIVE { background: rgba(245, 158, 11, 0.22); color: var(--active); }
+    .badge-res.FAIL, .badge-res.ERROR { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
+    .badge-res.WAIT { background: var(--panel-sub); color: var(--mute); }
+
+    /* Right Pane: Live Telemetry Stream */
+    .log-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      scrollbar-width: thin;
+    }
+
+    .log-item {
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--panel-sub);
+      border-left: 3px solid var(--brand);
+      font-size: 12px;
+      line-height: 1.42;
+    }
+
+    .log-item.pass { border-left-color: var(--ok); }
+    .log-item.fail { border-left-color: var(--danger); }
+    .log-item.os { border-left-color: var(--os); }
+    .log-item.warn { border-left-color: var(--active); }
+
+    .log-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 2px;
+      font-size: 10.5px;
+      font-weight: 800;
+      color: var(--mute);
+    }
+
+    .log-tag {
+      color: var(--ink);
+    }
+
+    .log-detail {
+      margin-top: 2px;
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 11px;
+      color: var(--mute);
+    }
+
+    @supports not (scrollbar-color: auto) {
+      .svg-wrap, .edge-table-wrap, .log-list {
+        scrollbar-width: auto;
+      }
+      .svg-wrap::-webkit-scrollbar,
+      .edge-table-wrap::-webkit-scrollbar,
+      .log-list::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      .svg-wrap::-webkit-scrollbar-thumb,
+      .edge-table-wrap::-webkit-scrollbar-thumb,
+      .log-list::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb);
+        border-radius: 4px;
+      }
+      .svg-wrap::-webkit-scrollbar-track,
+      .edge-table-wrap::-webkit-scrollbar-track,
+      .log-list::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-title"><span>ON</span>동네 Device Farm (Nebula + CAKE)</div>
+      <div class="pill">
+        <span id="sse-dot" class="dot"></span>
+        <span id="sse-label">연결 중...</span>
+      </div>
+      <div class="pill" id="run-pill">
+        <span id="run-dot" class="dot"></span>
+        <span id="run-label">대기 중</span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="ctrl primary" data-suite="models-all" data-target="emulate">전 명세 주행 (001~006)</button>
+      <button class="ctrl" data-suite="model" data-model="001" data-target="emulate">001</button>
+      <button class="ctrl" data-suite="model" data-model="002" data-target="emulate">002</button>
+      <button class="ctrl" data-suite="model" data-model="003" data-target="emulate">003</button>
+      <button class="ctrl" data-suite="model" data-model="004" data-target="emulate">004</button>
+      <button class="ctrl" data-suite="model" data-model="005" data-target="emulate">005</button>
+      <button class="ctrl" data-suite="model" data-model="006" data-target="emulate">006</button>
+      <button class="ctrl os-btn" data-suite="os-e2e" data-target="adb">Android OS + ADB 실구동</button>
+      <button class="ctrl os-btn" data-suite="model" data-model="002" data-target="adb">Android 002 주행</button>
+
+      <label class="speed-box" for="speed-range">
+        <span>관전 딜레이</span>
+        <input id="speed-range" type="range" min="0" max="1500" step="50" value="550" />
+        <span id="speed-val">550ms</span>
+      </label>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left: Live Device Screen + Touch Ripple Overlay -->
+    <section class="pane">
+      <div class="pane-head">
+        <h2>실시간 단말 화면 (Live Screen)</h2>
+        <span id="frame-badge" class="sub-badge">프레임 대기 중</span>
+      </div>
+      <div class="device-stage">
+        <div class="phone-bezel">
+          <div class="phone-notch"></div>
+          <div class="phone-screen" id="phone-screen">
+            <div class="phone-empty" id="phone-empty">
+              상단 버튼을 누르거나 자동 주행이 시작되면<br />
+              실시간 모바일 화면과 접근성 터치 파동이 표시됩니다.
+            </div>
+            <img id="live-img" alt="실시간 기기 화면 스트림" />
+            <div class="overlay-layer" id="overlay-layer"></div>
+          </div>
+        </div>
+
+        <div class="device-footer">
+          <div class="device-meta-row">
+            <strong id="device-name">Galaxy S23 (360x800)</strong>
+            <span id="score-badge">PASS 0 / 0</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Center: Live State Machine Graph + Edge Coverage Table -->
+    <section class="pane">
+      <div class="pane-head">
+        <h2 id="model-title">CAKE 선언형 접근성 상태 머신 그래프</h2>
+        <span id="model-id-badge" class="sub-badge">모델 대기 중</span>
+      </div>
+      <div class="graph-body">
+        <div class="svg-wrap">
+          <svg id="mbt-svg" viewBox="0 0 780 420" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+        <div class="edge-table-wrap">
+          <table class="edge-table">
+            <thead>
+              <tr>
+                <th>출발 상태</th>
+                <th>이벤트 (Pure AXTree / ADB)</th>
+                <th>도착 상태</th>
+                <th>판정</th>
+              </tr>
+            </thead>
+            <tbody id="edge-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Real-Time AXTree & OS Telemetry -->
+    <section class="pane col-logs">
+      <div class="pane-head">
+        <h2>실시간 AXTree 및 Android OS 텔레메트리</h2>
+        <span id="log-count" class="sub-badge">0 events</span>
+      </div>
+      <div class="log-list" id="log-list"></div>
+    </section>
+  </main>
+
+  <script>
+    const sseDot = document.getElementById('sse-dot');
+    const sseLabel = document.getElementById('sse-label');
+    const runDot = document.getElementById('run-dot');
+    const runLabel = document.getElementById('run-label');
+    const liveImg = document.getElementById('live-img');
+    const phoneEmpty = document.getElementById('phone-empty');
+    const overlayLayer = document.getElementById('overlay-layer');
+    const frameBadge = document.getElementById('frame-badge');
+    const deviceName = document.getElementById('device-name');
+    const scoreBadge = document.getElementById('score-badge');
+    const progressFill = document.getElementById('progress-fill');
+    const modelTitleEl = document.getElementById('model-title');
+    const modelIdBadge = document.getElementById('model-id-badge');
+    const svgEl = document.getElementById('mbt-svg');
+    const edgeTbody = document.getElementById('edge-tbody');
+    const logList = document.getElementById('log-list');
+    const logCountEl = document.getElementById('log-count');
+    const speedRange = document.getElementById('speed-range');
+    const speedVal = document.getElementById('speed-val');
+    const runButtons = Array.from(document.querySelectorAll('button.ctrl[data-suite]'));
+
+    let lastFrameSource = 'cdp';
+    let frameCounter = 0;
+    let lastFpsTs = performance.now();
+    let totalLogs = 0;
+    let currentModel = null;
+    let stateStatusMap = {};
+    let edgeStatusMap = {};
+
+    function setRunningUi(running, statusObj = {}) {
+      runButtons.forEach((b) => { b.disabled = Boolean(running); });
+      runDot.className = running ? 'dot busy' : 'dot';
+      runLabel.textContent = running
+        ? `실행 중: ${statusObj.suite || ''} (${statusObj.target || 'emulate'})`
+        : '대기 중 (주행 가능)';
+      if (statusObj.device) {
+        deviceName.textContent = statusObj.device;
+      }
+      if (typeof statusObj.total === 'number') {
+        const p = statusObj.passed || 0;
+        const t = statusObj.total || 0;
+        scoreBadge.textContent = `PASS ${p} / ${t}`;
+        const pct = t > 0 ? Math.min(100, Math.round((p / t) * 100)) : 0;
+        progressFill.style.width = `${pct}%`;
+      }
+      if (typeof statusObj.stepDelayMs === 'number') {
+        speedRange.value = String(statusObj.stepDelayMs);
+        speedVal.textContent = `${statusObj.stepDelayMs}ms`;
+      }
+    }
+
+    function showTapOverlay(tap) {
+      let nx = tap.x / Math.max(1, tap.vw || 360);
+      let ny = tap.y / Math.max(1, tap.vh || 800);
+      let nbx = tap.box ? tap.box.left / Math.max(1, tap.vw || 360) : null;
+      let nby = tap.box ? tap.box.top / Math.max(1, tap.vh || 800) : null;
+      let nbw = tap.box ? tap.box.width / Math.max(1, tap.vw || 360) : null;
+      let nbh = tap.box ? tap.box.height / Math.max(1, tap.vh || 800) : null;
+
+      // 전체 Android OS 프레임(1080x2400) 위에 Chrome WebView(360x675, DPR 3) 좌표 매핑
+      if (lastFrameSource === 'adb-os' && tap.layer === 'web-ax') {
+        const topChromePx = 304;
+        const dpr = 3.0;
+        ny = (topChromePx + tap.y * dpr) / 2400.0;
+        if (tap.box) {
+          nby = (topChromePx + tap.box.top * dpr) / 2400.0;
+          nbh = (tap.box.height * dpr) / 2400.0;
+        }
+      }
+
+      if (nbx !== null && nbw !== null) {
+        const boxEl = document.createElement('div');
+        boxEl.className = 'ax-highlight';
+        boxEl.style.left = `${(nbx * 100).toFixed(2)}%`;
+        boxEl.style.top = `${(nby * 100).toFixed(2)}%`;
+        boxEl.style.width = `${Math.max(4, nbw * 100).toFixed(2)}%`;
+        boxEl.style.height = `${Math.max(2.5, nbh * 100).toFixed(2)}%`;
+        const lbl = document.createElement('span');
+        lbl.className = 'ax-label';
+        lbl.textContent = `${tap.role}('${tap.name || ''}')`;
+        boxEl.appendChild(lbl);
+        overlayLayer.appendChild(boxEl);
+        setTimeout(() => { boxEl.style.opacity = '0'; }, 650);
+        setTimeout(() => { boxEl.remove(); }, 1050);
+      }
+
+      const ring = document.createElement('div');
+      ring.className = tap.layer === 'android-os' ? 'tap-ring os' : 'tap-ring';
+      ring.style.left = `${(nx * 100).toFixed(2)}%`;
+      ring.style.top = `${(ny * 100).toFixed(2)}%`;
+      overlayLayer.appendChild(ring);
+      setTimeout(() => { ring.remove(); }, 900);
+    }
+
+    function appendLog(entry) {
+      totalLogs += 1;
+      logCountEl.textContent = `${totalLogs} events`;
+      const div = document.createElement('div');
+      div.className = `log-item ${entry.level || 'info'}`;
+      const top = document.createElement('div');
+      top.className = 'log-top';
+      const tagSpan = document.createElement('span');
+      tagSpan.className = 'log-tag';
+      tagSpan.textContent = `[${entry.tag || 'EVENT'}]`;
+      const timeSpan = document.createElement('span');
+      timeSpan.textContent = entry.clock || '';
+      top.append(tagSpan, timeSpan);
+
+      const msgDiv = document.createElement('div');
+      msgDiv.textContent = entry.message || '';
+      div.append(top, msgDiv);
+
+      if (entry.detail) {
+        const det = document.createElement('div');
+        det.className = 'log-detail';
+        det.textContent = entry.detail;
+        div.appendChild(det);
+      }
+
+      logList.appendChild(div);
+      while (logList.children.length > 120) {
+        logList.removeChild(logList.firstChild);
+      }
+      logList.scrollTop = logList.scrollHeight;
+    }
+
+    function renderModelGraph(model) {
+      currentModel = model;
+      stateStatusMap = {};
+      edgeStatusMap = {};
+      modelTitleEl.textContent = model.title || model.modelId;
+      modelIdBadge.textContent = model.modelId;
+
+      const states = model.states || [];
+      const edges = model.edges || [];
+
+      // BFS 계층 레이아웃 계산
+      const depth = {};
+      depth[model.initial] = 0;
+      const queue = [model.initial];
+      while (queue.length) {
+        const cur = queue.shift();
+        for (const e of edges) {
+          if (e.from === cur && depth[e.to] === undefined) {
+            depth[e.to] = depth[cur] + 1;
+            queue.push(e.to);
+          }
+        }
+      }
+      let maxD = 0;
+      for (const s of states) {
+        if (depth[s.id] === undefined) depth[s.id] = ++maxD;
+        maxD = Math.max(maxD, depth[s.id]);
+      }
+
+      const layers = {};
+      for (const s of states) {
+        const d = depth[s.id];
+        if (!layers[d]) layers[d] = [];
+        layers[d].push(s);
+      }
+
+      const layerKeys = Object.keys(layers).map(Number).sort((a, b) => a - b);
+      const nodeW = 176;
+      const nodeH = 48;
+      const rowGap = 76;
+      const canvasW = 780;
+      const canvasH = Math.max(380, layerKeys.length * rowGap + 60);
+      svgEl.setAttribute('viewBox', `0 0 ${canvasW} ${canvasH}`);
+      svgEl.innerHTML = '';
+
+      // 화살촉 마커 정의
+      const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+      for (const [id, color] of [
+        ['arrow-mute', '#64748b'],
+        ['arrow-active', '#f59e0b'],
+        ['arrow-pass', '#10b981'],
+        ['arrow-fail', '#ef4444'],
+      ]) {
+        const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+        marker.setAttribute('id', id);
+        marker.setAttribute('viewBox', '0 0 10 10');
+        marker.setAttribute('refX', '9');
+        marker.setAttribute('refY', '5');
+        marker.setAttribute('markerWidth', '6');
+        marker.setAttribute('markerHeight', '6');
+        marker.setAttribute('orient', 'auto-start-reverse');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', 'M 0 1 L 10 5 L 0 9 z');
+        path.setAttribute('fill', color);
+        marker.appendChild(path);
+        defs.appendChild(marker);
+      }
+      svgEl.appendChild(defs);
+
+      const coords = {};
+      layerKeys.forEach((lk, rIdx) => {
+        const row = layers[lk];
+        const totalRowW = row.length * nodeW + (row.length - 1) * 34;
+        const startX = Math.max(18, (canvasW - totalRowW) / 2);
+        const y = 26 + rIdx * rowGap;
+        row.forEach((s, cIdx) => {
+          coords[s.id] = {
+            x: startX + cIdx * (nodeW + 34),
+            y,
+            cx: startX + cIdx * (nodeW + 34) + nodeW / 2,
+            cy: y + nodeH / 2,
+          };
+        });
+      });
+
+      const edgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      edges.forEach((e, idx) => {
+        const a = coords[e.from];
+        const b = coords[e.to];
+        if (!a || !b) return;
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        const isBack = b.y <= a.y;
+        let dStr = '';
+        if (isBack) {
+          const sideOffset = (idx % 2 === 0 ? -1 : 1) * 58;
+          dStr = `M ${a.cx} ${a.cy} C ${a.cx + sideOffset * 2} ${a.cy}, ${b.cx + sideOffset * 2} ${b.cy}, ${b.cx} ${b.cy}`;
+        } else {
+          const startY = a.y + nodeH;
+          const endY = b.y;
+          const midY = (startY + endY) / 2;
+          dStr = `M ${a.cx} ${startY} C ${a.cx} ${midY}, ${b.cx} ${midY}, ${b.cx} ${endY}`;
+        }
+        p.setAttribute('d', dStr);
+        p.setAttribute('class', 'edge-path');
+        p.setAttribute('data-edge-id', e.id);
+        p.setAttribute('marker-end', 'url(#arrow-mute)');
+        edgeGroup.appendChild(p);
+      });
+      svgEl.appendChild(edgeGroup);
+
+      const nodeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      states.forEach((s) => {
+        const c = coords[s.id];
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'state-node');
+        g.setAttribute('data-state-id', s.id);
+        g.setAttribute('transform', `translate(${c.x}, ${c.y})`);
+
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('class', 'state-rect');
+        rect.setAttribute('width', String(nodeW));
+        rect.setAttribute('height', String(nodeH));
+
+        const t1 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t1.setAttribute('class', 'state-title');
+        t1.setAttribute('x', '10');
+        t1.setAttribute('y', '20');
+        t1.textContent = s.id.length > 22 ? s.id.slice(0, 21) + '…' : s.id;
+
+        const t2 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t2.setAttribute('class', 'state-desc');
+        t2.setAttribute('x', '10');
+        t2.setAttribute('y', '37');
+        const desc = s.description || '';
+        t2.textContent = desc.length > 18 ? desc.slice(0, 17) + '…' : desc;
+
+        g.append(rect, t1, t2);
+        nodeGroup.appendChild(g);
+      });
+      svgEl.appendChild(nodeGroup);
+
+      // 하단 전이 테이블 초기화
+      edgeTbody.innerHTML = '';
+      edges.forEach((e) => {
+        const tr = document.createElement('tr');
+        tr.className = 'edge-row';
+        tr.setAttribute('data-row-id', e.id);
+        tr.innerHTML = `
+          <td><code>${e.from}</code></td>
+          <td><strong>${e.event}</strong></td>
+          <td><code>${e.to}</code></td>
+          <td><span class="badge-res WAIT" data-badge-id="${e.id}">WAIT</span></td>
+        `;
+        edgeTbody.appendChild(tr);
+      });
+    }
+
+    function updateStateNode(stateId, status) {
+      stateStatusMap[stateId] = status;
+      const el = svgEl.querySelector(`[data-state-id="${CSS.escape(stateId)}"]`);
+      if (el) {
+        el.setAttribute('class', `state-node ${status}`);
+      }
+    }
+
+    function setEdgeActive(edgeId) {
+      svgEl.querySelectorAll('.edge-path.active').forEach((p) => {
+        const id = p.getAttribute('data-edge-id');
+        const prev = edgeStatusMap[id] || '';
+        p.setAttribute('class', `edge-path ${prev}`);
+      });
+      edgeTbody.querySelectorAll('tr.edge-row.active').forEach((r) => r.classList.remove('active'));
+
+      const pathEl = svgEl.querySelector(`[data-edge-id="${CSS.escape(edgeId)}"]`);
+      if (pathEl) {
+        pathEl.setAttribute('class', 'edge-path active');
+        pathEl.setAttribute('marker-end', 'url(#arrow-active)');
+      }
+      const row = edgeTbody.querySelector(`[data-row-id="${CSS.escape(edgeId)}"]`);
+      if (row) {
+        row.classList.add('active');
+        row.scrollIntoView({ block: 'nearest' });
+      }
+      const badge = edgeTbody.querySelector(`[data-badge-id="${CSS.escape(edgeId)}"]`);
+      if (badge && !edgeStatusMap[edgeId]) {
+        badge.className = 'badge-res ACTIVE';
+        badge.textContent = 'RUNNING';
+      }
+    }
+
+    function setEdgeResult(edgeId, result) {
+      edgeStatusMap[edgeId] = result;
+      const pathEl = svgEl.querySelector(`[data-edge-id="${CSS.escape(edgeId)}"]`);
+      if (pathEl) {
+        pathEl.setAttribute('class', `edge-path ${result}`);
+        const marker = result === 'PASS' ? 'url(#arrow-pass)' : 'url(#arrow-fail)';
+        pathEl.setAttribute('marker-end', marker);
+      }
+      const row = edgeTbody.querySelector(`[data-row-id="${CSS.escape(edgeId)}"]`);
+      if (row) row.classList.remove('active');
+      const badge = edgeTbody.querySelector(`[data-badge-id="${CSS.escape(edgeId)}"]`);
+      if (badge) {
+        badge.className = `badge-res ${result}`;
+        badge.textContent = result;
+      }
+    }
+
+    function connectSSE() {
+      const es = new EventSource('/events');
+      es.onopen = () => {
+        sseDot.className = 'dot live';
+        sseLabel.textContent = 'LIVE 연결됨';
+      };
+      es.onerror = () => {
+        sseDot.className = 'dot';
+        sseLabel.textContent = '재연결 중...';
+      };
+      es.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'frame') {
+          lastFrameSource = msg.source || 'cdp';
+          liveImg.src = `data:${msg.mime || 'image/jpeg'};base64,${msg.data}`;
+          liveImg.style.display = 'block';
+          phoneEmpty.style.display = 'none';
+          frameCounter += 1;
+          const now = performance.now();
+          if (now - lastFpsTs >= 1000) {
+            const fps = Math.round((frameCounter * 1000) / (now - lastFpsTs));
+            frameBadge.textContent = `${lastFrameSource.toUpperCase()} (${msg.width}x${msg.height}) | ${fps} fps`;
+            frameCounter = 0;
+            lastFpsTs = now;
+          }
+        } else if (msg.type === 'tap') {
+          showTapOverlay(msg);
+        } else if (msg.type === 'model_init') {
+          renderModelGraph(msg);
+        } else if (msg.type === 'state_update') {
+          updateStateNode(msg.state, msg.status);
+        } else if (msg.type === 'edge_active') {
+          setEdgeActive(msg.id);
+          updateStateNode(msg.from, stateStatusMap[msg.from] || 'active');
+        } else if (msg.type === 'edge_result') {
+          setEdgeResult(msg.id, msg.result);
+        } else if (msg.type === 'log') {
+          appendLog(msg);
+        } else if (msg.type === 'status') {
+          setRunningUi(msg.running ?? runDot.classList.contains('busy'), msg);
+        }
+      };
+    }
+
+    runButtons.forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const payload = {
+          suite: btn.dataset.suite,
+          modelSpec: btn.dataset.model || '001',
+          target: btn.dataset.target || 'emulate',
+          stepDelayMs: Number(speedRange.value),
+        };
+        await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+      });
+    });
+
+    speedRange.addEventListener('input', () => {
+      speedVal.textContent = `${speedRange.value}ms`;
+    });
+    speedRange.addEventListener('change', async () => {
+      await fetch('/api/speed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stepDelayMs: Number(speedRange.value) }),
+      });
+    });
+
+    connectSSE();
+  </script>
+</body>
+</html>

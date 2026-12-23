@@ -25,6 +25,7 @@ from ond_probe.emulator_manager import (
     find_emulator_binary,
     list_avds,
 )
+from ond_probe.live_hub import LIVE_HUB, LiveDashboardServer
 from ond_probe.mbt_explorer import run_mbt_exploration
 from ond_probe.mbt_runner import DeclarativeMBTRunner
 from ond_probe.os_adb_runner import run_os_adb_e2e
@@ -240,11 +241,31 @@ async def _run_suites(args: argparse.Namespace) -> int:
     session_meta: dict[str, Any] = {}
 
     try:
+        if LIVE_HUB.enabled:
+            suite_label = f"{suite} ({getattr(args, 'model_spec', '')})" if suite == "model" else suite
+            LIVE_HUB.emit(
+                "status",
+                {
+                    "running": True,
+                    "suite": suite_label,
+                    "target": effective_target,
+                    "device": f"Android Emulator ({args.avd})" if effective_target == "adb" else DEVICE_PROFILES.get(args.profile, {}).get("label", args.profile),
+                    "passed": 0,
+                    "failed": 0,
+                    "total": 0,
+                },
+            )
+            LIVE_HUB.log("START", f"주행 시작: suite={suite} target={effective_target} url={target_url}")
+
         if args.auto_emulator:
             print(f"[*] [Tier 2] 포터블 헤드리스 에뮬레이터(`{args.avd}`) 기동 및 ADB 브리지 준비 중...")
+            if LIVE_HUB.enabled:
+                LIVE_HUB.log("EMULATOR", f"포터블 Android 14 에뮬레이터(`{args.avd}`) 부팅 중...", level="os")
             managed_emu = ManagedAndroidEmulator(avd_name=args.avd, headless=not args.headed)
             effective_serial = managed_emu.ensure_running()
             print(f"[OK] 에뮬레이터 부팅 완료: {effective_serial}")
+            if LIVE_HUB.enabled:
+                LIVE_HUB.log("EMULATOR", f"에뮬레이터 부팅 및 ADB 연결 완료: {effective_serial}", level="os")
 
         if suite == "os-e2e" and effective_target == "adb":
             # CDP 세션을 열기 전에 pm clear로 Chrome 사이트 캐시와 런타임 권한을 초기(prompt) 상태로 되돌린다.
@@ -262,6 +283,14 @@ async def _run_suites(args: argparse.Namespace) -> int:
         ) as session:
             session_meta = {"base_url": target_url, **session.device_meta}
             print(f"[*] 세션 시작: mode={session.target} url={target_url} ({session.device_meta})")
+            if LIVE_HUB.enabled:
+                dev_label = (
+                    f"{session.device_meta.get('serial', 'adb')} ({session.device_meta.get('model', 'Android')})"
+                    if session.target == "adb"
+                    else str(session.device_meta.get("profile", args.profile))
+                )
+                LIVE_HUB.emit("status", {"device": dev_label})
+                await LIVE_HUB.start_session_stream(session)
 
             if suite == "smoke":
                 print("[Stage 0: Smoke] 현재 활성 라우트 생존성, 런타임 예외, 360px 넘침/가림 빠른 점검 중...")
@@ -351,14 +380,23 @@ async def _run_suites(args: argparse.Namespace) -> int:
                 all_metrics.update(m_mb)
 
             all_findings.extend(session.telemetry.to_findings())
+            if LIVE_HUB.enabled:
+                await LIVE_HUB.stop_session_stream()
     finally:
+        if LIVE_HUB.enabled:
+            await LIVE_HUB.stop_session_stream()
         if managed_emu:
             print(f"[*] 에뮬레이터 종료 중 (cleanup_adb={args.cleanup_adb})...")
+            if LIVE_HUB.enabled:
+                LIVE_HUB.log("CLEANUP", "에뮬레이터 및 백그라운드 adb 데몬 정리 중...", level="os")
             managed_emu.stop(kill_adb_server=args.cleanup_adb)
         elif args.cleanup_adb and effective_target == "adb":
             AdbBridge().kill_server()
         if managed_server:
             managed_server.stop()
+        if LIVE_HUB.enabled:
+            LIVE_HUB.emit("status", {"running": False})
+            LIVE_HUB.log("DONE", f"주행 완료 (이슈 {len(all_findings)}건)")
 
     dedup: dict[str, Finding] = {}
     for f in all_findings:
@@ -420,6 +458,90 @@ async def _run_suites(args: argparse.Namespace) -> int:
         print(f"- JSON 리포트    : {json_path}")
 
     return 1 if any(f.severity == "CRITICAL" for f in final_findings) and args.fail_on_critical else 0
+
+
+async def _cmd_live(args: argparse.Namespace) -> int:
+    import webbrowser
+
+    LIVE_HUB.step_delay_ms = max(0, int(args.step_delay))
+    LIVE_HUB.last_status["stepDelayMs"] = LIVE_HUB.step_delay_ms
+
+    server = LiveDashboardServer(host="127.0.0.1", port=int(args.live_port))
+    dash_url = await server.start()
+    print(f"[OK] ON동네 Nebula + CAKE 실시간 관제 대시보드 가동: {dash_url}")
+
+    async def _on_web_trigger(params: dict[str, Any]) -> None:
+        suite_name = str(params.get("suite") or "models-all")
+        target_mode = str(params.get("target") or "emulate")
+        model_spec = str(params.get("modelSpec") or "001")
+        use_auto_emu = target_mode == "adb" and not args.serial
+        run_ns = argparse.Namespace(
+            command=suite_name,
+            model_spec=model_spec,
+            url=args.url,
+            target=target_mode,
+            auto_emulator=use_auto_emu,
+            avd=args.avd,
+            cleanup_adb=(target_mode == "adb"),
+            profile=args.profile,
+            serial=args.serial,
+            headed=False,
+            preview=args.preview,
+            no_auto_server=args.no_auto_server,
+            cpu_throttle=args.cpu_throttle,
+            max_steps=args.max_steps,
+            json=False,
+            verbose=args.verbose,
+            fail_on_critical=False,
+        )
+        try:
+            await _run_suites(run_ns)
+        except Exception as exc:  # noqa: BLE001
+            LIVE_HUB.log("ERROR", f"실행 중 오류 발생: {exc}", level="fail")
+            LIVE_HUB.emit("status", {"running": False})
+
+    LIVE_HUB.set_runner_callback(_on_web_trigger)
+
+    if not args.no_open:
+        try:
+            webbrowser.open(dash_url)
+        except Exception:  # noqa: BLE001
+            pass
+
+    if args.autostart and args.autostart != "none":
+        await asyncio.sleep(1.4)
+        if args.autostart == "os-e2e":
+            LIVE_HUB.trigger_run({"suite": "os-e2e", "target": "adb", "stepDelayMs": LIVE_HUB.step_delay_ms})
+        elif args.autostart in MODEL_ALIASES:
+            LIVE_HUB.trigger_run(
+                {
+                    "suite": "model",
+                    "modelSpec": args.autostart,
+                    "target": args.target,
+                    "stepDelayMs": LIVE_HUB.step_delay_ms,
+                }
+            )
+        else:
+            LIVE_HUB.trigger_run(
+                {"suite": args.autostart, "target": args.target, "stepDelayMs": LIVE_HUB.step_delay_ms}
+            )
+
+    if args.exit_after_autostart:
+        while LIVE_HUB._run_task is not None and not LIVE_HUB._run_task.done():
+            await asyncio.sleep(0.5)
+        await asyncio.sleep(1.0)
+        await server.stop()
+        return 0
+
+    print("[*] 브라우저에서 실시간 화면 스트림, 터치 파동, 상태 머신 점등을 확인하고 상단 버튼으로 재실행할 수 있습니다. (종료: Ctrl+C)")
+    try:
+        while True:
+            await asyncio.sleep(3600)
+    except asyncio.CancelledError:
+        pass
+    finally:
+        await server.stop()
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -487,6 +609,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("models-all", parents=[common], help="[CAKE 전 명세] 001~006 선언형 상태 머신 전체 순차 실행 및 통합 리포트")
 
+    live_p = sub.add_parser("live", parents=[common], help="[Nebula + CAKE] 실시간 단말 화면 스트리밍 + 터치 파동 + 상태 머신 점등 웹 관제 대시보드")
+    live_p.add_argument("--live-port", type=int, default=7700, help="관제 대시보드 웹 포트 (기본: 7700)")
+    live_p.add_argument("--step-delay", type=int, default=550, help="눈으로 따라가기 좋은 전이 간 관전 딜레이 ms (기본: 550)")
+    live_p.add_argument(
+        "--autostart",
+        default="models-all",
+        help="대시보드 오픈 직후 자동 시작할 스위트 (models-all, 001~006, os-e2e, none; 기본: models-all)",
+    )
+    live_p.add_argument("--no-open", action="store_true", help="브라우저 창 자동 오픈 생략")
+    live_p.add_argument("--exit-after-autostart", action="store_true", help="자동 주행 1회 완료 후 서버 종료")
+
     sub.add_parser("os-e2e", parents=[common], help="[Tier 2 OS Gate] 안드로이드 OS 권한 팝업, 슬립/깨우기, Wi-Fi 단절 복구, 모바일 Chrome APK 360px 검증")
     sub.add_parser("smoke", parents=[common], help="[Tier 1] 미구현 경고 없이 현재 화면 에러, 빈화면, 360px 깨짐만 5초 스모크 체크")
     sub.add_parser("mr-001", parents=[common], help="[MR 리뷰] 001 선언형 접근성 상태 머신(models/001-citizen-alert.json) + 3D 캡처")
@@ -514,6 +647,8 @@ def main() -> int:
         return cmd_adb_ui(args)
     if args.command == "ax-dump":
         return asyncio.run(_cmd_ax_dump(args))
+    if args.command == "live":
+        return asyncio.run(_cmd_live(args))
     return asyncio.run(_run_suites(args))
 
 

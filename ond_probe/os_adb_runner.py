@@ -44,6 +44,43 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
     shots_dir = REPORTS_DIR / "screenshots"
     shots_dir.mkdir(parents=True, exist_ok=True)
 
+    from .live_hub import LIVE_HUB
+
+    if LIVE_HUB.enabled:
+        LIVE_HUB.emit(
+            "model_init",
+            {
+                "modelId": "ondongne-tier2-os-adb",
+                "title": "Tier 2 Android OS + Stateless ADB 4대 하드웨어/OS 경계 검증",
+                "initial": "adb_tunnel_ready",
+                "states": [
+                    {"id": "adb_tunnel_ready", "description": "adb reverse/forward 및 모바일 Chrome 직결", "specRef": "Nebula ADB Tunnel"},
+                    {"id": "os_perm_verified", "description": "OS 네이티브 위치 권한 승인 + GPS 위성 수신", "specRef": "002 US1 & uiautomator"},
+                    {"id": "os_lifecycle_verified", "description": "하드웨어 슬립(Asleep) 및 깨우기(Awake) 생존", "specRef": "002 FR-014 & WakeLock"},
+                    {"id": "os_net_blackout_verified", "description": "OS Wi-Fi 차단 종료 보호(다시 저장) 및 복구", "specRef": "002 FR-020"},
+                    {"id": "os_viewport_verified", "description": "실제 Android Chrome APK 360x675 레이아웃", "specRef": "frontend/CLAUDE.md"},
+                ],
+                "edges": [
+                    {"id": "adb_tunnel_ready::OS_PERM::os_perm_verified", "from": "adb_tunnel_ready", "event": "OS_PERM", "to": "os_perm_verified", "specRef": "OS 위치 권한 다이얼로그"},
+                    {"id": "os_perm_verified::OS_LIFECYCLE::os_lifecycle_verified", "from": "os_perm_verified", "event": "OS_LIFECYCLE", "to": "os_lifecycle_verified", "specRef": "KEYCODE_SLEEP / WAKEUP"},
+                    {"id": "os_lifecycle_verified::OS_NET_BLACKOUT::os_net_blackout_verified", "from": "os_lifecycle_verified", "event": "OS_NET_BLACKOUT", "to": "os_net_blackout_verified", "specRef": "svc wifi/data disable"},
+                    {"id": "os_net_blackout_verified::OS_VIEWPORT::os_viewport_verified", "from": "os_net_blackout_verified", "event": "OS_VIEWPORT", "to": "os_viewport_verified", "specRef": "100dvh 360px APK"},
+                ],
+            },
+        )
+        LIVE_HUB.emit("state_update", {"state": "adb_tunnel_ready", "status": "verified"})
+        LIVE_HUB.emit("status", {"passed": 0, "failed": 0, "total": 4})
+        LIVE_HUB.emit(
+            "edge_active",
+            {
+                "id": "adb_tunnel_ready::OS_PERM::os_perm_verified",
+                "from": "adb_tunnel_ready",
+                "event": "OS_PERM",
+                "to": "os_perm_verified",
+            },
+        )
+        LIVE_HUB.log("OS-STAGE", "[1/4] OS_PERM: Android 네이티브 위치 권한 팝업 및 가상 GPS 위성 수신 시작", level="os")
+
     # CDP 위치 오버라이드를 해제해 실제 Android LocationManager(emu geo fix) 경로를 타게 만든다
     try:
         await session.cdp.send("Emulation.clearGeolocationOverride")
@@ -222,6 +259,16 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
             )
         )
 
+    if LIVE_HUB.enabled:
+        res_s1 = "PASS" if os_perm_passed else "FAIL"
+        LIVE_HUB.emit("edge_result", {"id": "adb_tunnel_ready::OS_PERM::os_perm_verified", "from": "adb_tunnel_ready", "event": "OS_PERM", "to": "os_perm_verified", "result": res_s1})
+        LIVE_HUB.emit("state_update", {"state": "os_perm_verified", "status": "verified" if os_perm_passed else "failed"})
+        LIVE_HUB.emit("status", {"passed": 1 if os_perm_passed else 0, "failed": 0 if os_perm_passed else 1, "total": 4})
+        LIVE_HUB.log("RESULT", f"[{res_s1}] OS_PERM 완료 (watchPosition={snap_perm.get('activeWatchCount', 0)})", level="pass" if os_perm_passed else "fail")
+        await LIVE_HUB.pace(1.0)
+        LIVE_HUB.emit("edge_active", {"id": "os_perm_verified::OS_LIFECYCLE::os_lifecycle_verified", "from": "os_perm_verified", "event": "OS_LIFECYCLE", "to": "os_lifecycle_verified"})
+        LIVE_HUB.log("OS-POWER", "[2/4] OS_LIFECYCLE: KEYCODE_HOME + KEYCODE_SLEEP 슬립 진입 및 깨우기 검증", level="os")
+
     # ------------------------------------------------------------------
     # 2. OS-LIFECYCLE: 앱 백그라운드 전환 + 하드웨어 화면 슬립(KEYCODE_SLEEP) 및 복귀(KEYCODE_WAKEUP)
     # ------------------------------------------------------------------
@@ -306,6 +353,17 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
                 spec_ref="002 FR-014, FR-017 & Wake Lock 복구",
             )
         )
+
+    if LIVE_HUB.enabled:
+        res_s2 = "PASS" if lifecycle_passed else "FAIL"
+        p_cnt = sum(1 for v in scenarios.values() if v.get("status") == "PASS")
+        LIVE_HUB.emit("edge_result", {"id": "os_perm_verified::OS_LIFECYCLE::os_lifecycle_verified", "from": "os_perm_verified", "event": "OS_LIFECYCLE", "to": "os_lifecycle_verified", "result": res_s2})
+        LIVE_HUB.emit("state_update", {"state": "os_lifecycle_verified", "status": "verified" if lifecycle_passed else "failed"})
+        LIVE_HUB.emit("status", {"passed": p_cnt, "failed": len(scenarios) - p_cnt, "total": 4})
+        LIVE_HUB.log("RESULT", f"[{res_s2}] OS_LIFECYCLE 완료 ({power_before.get('wakefulness')} -> {power_asleep.get('wakefulness')} -> {power_awake.get('wakefulness')})", level="pass" if lifecycle_passed else "fail")
+        await LIVE_HUB.pace(1.0)
+        LIVE_HUB.emit("edge_active", {"id": "os_lifecycle_verified::OS_NET_BLACKOUT::os_net_blackout_verified", "from": "os_lifecycle_verified", "event": "OS_NET_BLACKOUT", "to": "os_net_blackout_verified"})
+        LIVE_HUB.log("OS-NET", "[3/4] OS_NET_BLACKOUT: svc wifi/data disable + 터널 차단 후 종료 보호 검증", level="os")
 
     # ------------------------------------------------------------------
     # 3. OS-NET-BLACKOUT: OS Wi-Fi/데이터 차단 + 터널 단절 시 종료 유실 방지 및 복구
@@ -413,6 +471,17 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
             )
         )
 
+    if LIVE_HUB.enabled:
+        res_s3 = "PASS" if net_blackout_passed else "FAIL"
+        p_cnt = sum(1 for v in scenarios.values() if v.get("status") == "PASS")
+        LIVE_HUB.emit("edge_result", {"id": "os_lifecycle_verified::OS_NET_BLACKOUT::os_net_blackout_verified", "from": "os_lifecycle_verified", "event": "OS_NET_BLACKOUT", "to": "os_net_blackout_verified", "result": res_s3})
+        LIVE_HUB.emit("state_update", {"state": "os_net_blackout_verified", "status": "verified" if net_blackout_passed else "failed"})
+        LIVE_HUB.emit("status", {"passed": p_cnt, "failed": len(scenarios) - p_cnt, "total": 4})
+        LIVE_HUB.log("RESULT", f"[{res_s3}] OS_NET_BLACKOUT 완료 (onLine={online_during_blackout} -> 다시 저장 -> /status)", level="pass" if net_blackout_passed else "fail")
+        await LIVE_HUB.pace(1.0)
+        LIVE_HUB.emit("edge_active", {"id": "os_net_blackout_verified::OS_VIEWPORT::os_viewport_verified", "from": "os_net_blackout_verified", "event": "OS_VIEWPORT", "to": "os_viewport_verified"})
+        LIVE_HUB.log("OS-APK", "[4/4] OS_VIEWPORT: 실제 Android Chrome APK 360x675 레이아웃 스캔", level="os")
+
     # ------------------------------------------------------------------
     # 4. OS-VIEWPORT: 실제 모바일 Chrome APK 360px / 100dvh 및 Secure Context 검증
     # ------------------------------------------------------------------
@@ -472,6 +541,13 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
         )
 
     passed_cnt = sum(1 for v in scenarios.values() if v.get("status") == "PASS")
+    if LIVE_HUB.enabled:
+        res_s4 = "PASS" if not viewport_failed else "FAIL"
+        LIVE_HUB.emit("edge_result", {"id": "os_net_blackout_verified::OS_VIEWPORT::os_viewport_verified", "from": "os_net_blackout_verified", "event": "OS_VIEWPORT", "to": "os_viewport_verified", "result": res_s4})
+        LIVE_HUB.emit("state_update", {"state": "os_viewport_verified", "status": "verified" if not viewport_failed else "failed"})
+        LIVE_HUB.emit("status", {"passed": passed_cnt, "failed": len(scenarios) - passed_cnt, "total": 4})
+        LIVE_HUB.log("RESULT", f"[{res_s4}] OS_VIEWPORT 완료 (360x675 DPR=3 넘침 0px, 가림 0건)", level="pass" if not viewport_failed else "fail")
+        await LIVE_HUB.pace(0.8)
     return findings, {
         "os_adb_e2e": {
             "totalScenarios": len(scenarios),
