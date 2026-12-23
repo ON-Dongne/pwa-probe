@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <title>ON동네 Device Farm - Nebula + CAKE Live Console</title>
+  <title>ON동네 Device Farm - Nebula + CAKE Live Engineering Console</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -32,6 +32,8 @@
       --danger-dark: #ef4444;
       --os-light: #7c3aed;
       --os-dark: #a78bfa;
+      --perf-light: #0f766e;
+      --perf-dark: #14b8a6;
 
       --bg: var(--bg-dark);
       --panel: var(--panel-dark);
@@ -44,6 +46,7 @@
       --active: var(--active-dark);
       --danger: var(--danger-dark);
       --os: var(--os-dark);
+      --perf: var(--perf-dark);
       --scrollbar-track: #131a26;
       --scrollbar-thumb: #475569;
 
@@ -59,6 +62,7 @@
         --active: var(--active-light);
         --danger: var(--danger-light);
         --os: var(--os-light);
+        --perf: var(--perf-light);
         --scrollbar-track: #e2e8f0;
         --scrollbar-thumb: #64748b;
       }
@@ -75,6 +79,7 @@
         --active: light-dark(var(--active-light), var(--active-dark));
         --danger: light-dark(var(--danger-light), var(--danger-dark));
         --os: light-dark(var(--os-light), var(--os-dark));
+        --perf: light-dark(var(--perf-light), var(--perf-dark));
         --scrollbar-track: light-dark(#e2e8f0, #131a26);
         --scrollbar-thumb: light-dark(#64748b, #475569);
       }
@@ -83,15 +88,13 @@
       scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
     }
 
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
       min-height: 100dvh;
       display: grid;
-      grid-template-rows: auto 1fr;
+      grid-template-rows: auto auto 1fr;
       background: var(--bg);
       color: var(--ink);
       font-family: "Pretendard", "Malgun Gothic", system-ui, -apple-system, sans-serif;
@@ -102,8 +105,8 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 10px 18px;
+      gap: 10px;
+      padding: 9px 16px;
       background: var(--panel);
       border-bottom: 1px solid var(--line);
     }
@@ -111,18 +114,16 @@
     .brand-group {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
     }
 
     .brand-title {
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 800;
       letter-spacing: -0.02em;
     }
 
-    .brand-title span {
-      color: var(--brand);
-    }
+    .brand-title span { color: var(--brand); }
 
     .pill {
       display: inline-flex;
@@ -130,7 +131,7 @@
       gap: 6px;
       padding: 4px 10px;
       border-radius: 999px;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       border: 1px solid var(--line);
       background: var(--panel-sub);
@@ -164,61 +165,43 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
     }
 
     button.ctrl {
-      height: 34px;
-      padding: 0 11px;
+      height: 32px;
+      padding: 0 10px;
       border-radius: 8px;
       border: 1px solid var(--line);
       background: var(--panel-sub);
       color: var(--ink);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       cursor: pointer;
       transition: background 0.15s, border-color 0.15s, transform 0.1s;
     }
 
-    button.ctrl:hover:not(:disabled) {
-      border-color: var(--brand);
-    }
-
-    button.ctrl:active:not(:disabled) {
-      transform: translateY(1px);
-    }
-
-    button.ctrl.primary {
-      background: var(--brand);
-      border-color: var(--brand);
-      color: #ffffff;
-    }
-
-    button.ctrl.os-btn {
-      background: var(--os);
-      border-color: var(--os);
-      color: #ffffff;
-    }
-
-    button.ctrl:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
+    button.ctrl:hover:not(:disabled) { border-color: var(--brand); }
+    button.ctrl:active:not(:disabled) { transform: translateY(1px); }
+    button.ctrl.primary { background: var(--brand); border-color: var(--brand); color: #ffffff; }
+    button.ctrl.perf-btn { background: var(--perf); border-color: var(--perf); color: #ffffff; }
+    button.ctrl.os-btn { background: var(--os); border-color: var(--os); color: #ffffff; }
+    button.ctrl:disabled { opacity: 0.45; cursor: not-allowed; }
 
     .speed-box {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 4px 10px;
+      gap: 6px;
+      padding: 3px 9px;
       border-radius: 8px;
       border: 1px solid var(--line);
       background: var(--panel-sub);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
     }
 
     .speed-box input[type="range"] {
-      width: 96px;
+      width: 84px;
       cursor: pointer;
     }
 
@@ -239,18 +222,96 @@
       }
     }
 
+    /* Invisible Engineering Signals Vitals Strip */
+    .vitals-strip {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+      padding: 10px 16px 0;
+    }
+
+    @media (max-width: 1280px) {
+      .vitals-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    .vital-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 3px;
+      padding: 9px 12px;
+      border-radius: 11px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      min-width: 0;
+    }
+
+    .vital-card.warn { border-color: var(--active); }
+    .vital-card.bad { border-color: var(--danger); }
+
+    .vital-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--mute);
+    }
+
+    .vital-state {
+      padding: 1px 6px;
+      border-radius: 99px;
+      font-size: 10px;
+      font-weight: 800;
+      background: rgba(16, 185, 129, 0.16);
+      color: var(--ok);
+    }
+
+    .vital-state.warn { background: rgba(245, 158, 11, 0.2); color: var(--active); }
+    .vital-state.bad { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
+
+    .vital-val-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .vital-val {
+      font-size: 18px;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .vital-sub {
+      font-size: 11px;
+      color: var(--mute);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    svg.sparkline {
+      width: 82px;
+      height: 24px;
+      flex: none;
+    }
+
     .workspace {
       display: grid;
-      grid-template-columns: 380px minmax(420px, 1fr) 390px;
-      gap: 14px;
-      padding: 14px 18px;
+      grid-template-columns: 360px minmax(420px, 1fr) 380px;
+      gap: 12px;
+      padding: 10px 16px 14px;
       min-height: 0;
-      height: calc(100dvh - 58px);
+      height: calc(100dvh - 142px);
     }
 
     @media (max-width: 1220px) {
       .workspace {
-        grid-template-columns: 340px 1fr;
+        grid-template-columns: 330px 1fr;
         height: auto;
       }
       .col-logs {
@@ -268,13 +329,11 @@
       border-radius: 14px;
       overflow: hidden;
       content-visibility: auto;
-      contain-intrinsic-size: auto 360px auto 760px;
+      contain-intrinsic-size: auto 360px auto 680px;
     }
 
     @supports not (content-visibility: auto) {
-      .pane {
-        contain: layout style paint;
-      }
+      .pane { contain: layout style paint; }
     }
 
     .pane-head {
@@ -282,14 +341,14 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 11px 14px;
+      padding: 10px 14px;
       border-bottom: 1px solid var(--line);
       background: var(--panel-sub);
     }
 
     .pane-head h2 {
       margin: 0;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 800;
       letter-spacing: -0.01em;
     }
@@ -307,17 +366,17 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 14px;
-      gap: 12px;
+      padding: 12px;
+      gap: 10px;
       min-height: 0;
     }
 
     .phone-bezel {
       position: relative;
-      height: min(100%, 660px);
+      height: min(100%, 580px);
       aspect-ratio: 9 / 20;
-      border-radius: 34px;
-      padding: 10px;
+      border-radius: 32px;
+      padding: 9px;
       background: #090d14;
       border: 3px solid #2d3a52;
       box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42);
@@ -326,18 +385,18 @@
     }
 
     .phone-notch {
-      width: 72px;
+      width: 68px;
       height: 5px;
       border-radius: 99px;
       background: #273248;
-      margin: 0 auto 6px;
+      margin: 0 auto 5px;
       flex: none;
     }
 
     .phone-screen {
       position: relative;
       flex: 1;
-      border-radius: 22px;
+      border-radius: 20px;
       overflow: hidden;
       background: #0f172a;
       display: grid;
@@ -353,10 +412,10 @@
     }
 
     .phone-empty {
-      padding: 20px;
+      padding: 18px;
       text-align: center;
       color: #94a3b8;
-      font-size: 13px;
+      font-size: 12.5px;
       line-height: 1.5;
     }
 
@@ -378,25 +437,63 @@
     .ax-label {
       position: absolute;
       left: 0;
-      bottom: calc(100% + 3px);
+      bottom: calc(100% + 2px);
       padding: 2px 6px;
       border-radius: 4px;
       background: #059669;
       color: #ffffff;
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 800;
       white-space: nowrap;
-      max-width: 240px;
+      max-width: 220px;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
+    /* CLS Shifted Element Visual Boxes (Prev Ghost -> Curr Solid) */
+    .cls-prev-box {
+      position: absolute;
+      border: 2px dashed #ef4444;
+      background: rgba(239, 68, 68, 0.08);
+      border-radius: 4px;
+      transition: opacity 0.4s ease;
+    }
+
+    .cls-curr-box {
+      position: absolute;
+      border: 2px solid #ef4444;
+      background: rgba(239, 68, 68, 0.18);
+      border-radius: 4px;
+      transition: opacity 0.4s ease;
+    }
+
+    .cls-tag {
+      position: absolute;
+      right: 0;
+      top: -17px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #dc2626;
+      color: #ffffff;
+      font-size: 9.5px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .small-target-box {
+      position: absolute;
+      border: 2px dashed #f59e0b;
+      background: rgba(245, 158, 11, 0.16);
+      border-radius: 4px;
+      transition: opacity 0.4s ease;
+    }
+
     .tap-ring {
       position: absolute;
-      width: 34px;
-      height: 34px;
-      margin-left: -17px;
-      margin-top: -17px;
+      width: 32px;
+      height: 32px;
+      margin-left: -16px;
+      margin-top: -16px;
       border-radius: 50%;
       border: 3px solid #f59e0b;
       background: rgba(245, 158, 11, 0.28);
@@ -417,12 +514,12 @@
     .device-footer {
       width: 100%;
       display: grid;
-      gap: 6px;
-      padding: 10px 12px;
+      gap: 5px;
+      padding: 8px 11px;
       border-radius: 10px;
       background: var(--panel-sub);
       border: 1px solid var(--line);
-      font-size: 12px;
+      font-size: 11.5px;
     }
 
     .device-meta-row {
@@ -434,7 +531,7 @@
 
     .progress-track {
       width: 100%;
-      height: 7px;
+      height: 6px;
       border-radius: 99px;
       background: var(--line);
       overflow: hidden;
@@ -451,14 +548,14 @@
     .graph-body {
       flex: 1;
       display: grid;
-      grid-template-rows: minmax(280px, 1fr) 210px;
+      grid-template-rows: minmax(240px, 1fr) 190px;
       min-height: 0;
     }
 
     .svg-wrap {
       position: relative;
       overflow: auto;
-      padding: 10px;
+      padding: 8px;
       display: grid;
       place-items: center;
       scrollbar-width: thin;
@@ -467,7 +564,7 @@
     svg#mbt-svg {
       width: 100%;
       height: 100%;
-      min-height: 280px;
+      min-height: 240px;
     }
 
     .edge-path {
@@ -486,21 +583,10 @@
       animation: dashFlow 0.6s linear infinite;
     }
 
-    .edge-path.PASS {
-      stroke: var(--ok);
-      stroke-width: 2.5;
-      opacity: 0.95;
-    }
+    .edge-path.PASS { stroke: var(--ok); stroke-width: 2.5; opacity: 0.95; }
+    .edge-path.FAIL, .edge-path.ERROR { stroke: var(--danger); stroke-width: 2.8; opacity: 1; }
 
-    .edge-path.FAIL, .edge-path.ERROR {
-      stroke: var(--danger);
-      stroke-width: 2.8;
-      opacity: 1;
-    }
-
-    @keyframes dashFlow {
-      to { stroke-dashoffset: -26; }
-    }
+    @keyframes dashFlow { to { stroke-dashoffset: -26; } }
 
     .state-rect {
       fill: var(--panel-sub);
@@ -516,26 +602,10 @@
       filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.45));
     }
 
-    .state-node.verified .state-rect {
-      stroke: var(--ok);
-      stroke-width: 2.4;
-    }
-
-    .state-node.failed .state-rect {
-      stroke: var(--danger);
-      stroke-width: 2.6;
-    }
-
-    .state-title {
-      fill: var(--ink);
-      font-size: 11.5px;
-      font-weight: 800;
-    }
-
-    .state-desc {
-      fill: var(--mute);
-      font-size: 10px;
-    }
+    .state-node.verified .state-rect { stroke: var(--ok); stroke-width: 2.4; }
+    .state-node.failed .state-rect { stroke: var(--danger); stroke-width: 2.6; }
+    .state-title { fill: var(--ink); font-size: 11.5px; font-weight: 800; }
+    .state-desc { fill: var(--mute); font-size: 10px; }
 
     .edge-table-wrap {
       border-top: 1px solid var(--line);
@@ -543,30 +613,18 @@
       scrollbar-width: thin;
     }
 
-    table.edge-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 11.5px;
-    }
-
+    table.edge-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
     table.edge-table th {
       position: sticky;
       top: 0;
       background: var(--panel-sub);
       color: var(--mute);
       text-align: left;
-      padding: 7px 10px;
-      border-bottom: 1px solid var(--line);
-    }
-
-    table.edge-table td {
       padding: 6px 10px;
       border-bottom: 1px solid var(--line);
     }
-
-    tr.edge-row.active {
-      background: rgba(245, 158, 11, 0.14);
-    }
+    table.edge-table td { padding: 5px 10px; border-bottom: 1px solid var(--line); }
+    tr.edge-row.active { background: rgba(245, 158, 11, 0.14); }
 
     .badge-res {
       display: inline-block;
@@ -575,7 +633,6 @@
       font-size: 10.5px;
       font-weight: 800;
     }
-
     .badge-res.PASS { background: rgba(16, 185, 129, 0.18); color: var(--ok); }
     .badge-res.ACTIVE { background: rgba(245, 158, 11, 0.22); color: var(--active); }
     .badge-res.FAIL, .badge-res.ERROR { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
@@ -588,17 +645,17 @@
       padding: 10px;
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 6px;
       scrollbar-width: thin;
     }
 
     .log-item {
-      padding: 8px 10px;
+      padding: 7px 10px;
       border-radius: 9px;
       background: var(--panel-sub);
       border-left: 3px solid var(--brand);
-      font-size: 12px;
-      line-height: 1.42;
+      font-size: 11.5px;
+      line-height: 1.4;
     }
 
     .log-item.pass { border-left-color: var(--ok); }
@@ -611,41 +668,28 @@
       justify-content: space-between;
       align-items: center;
       margin-bottom: 2px;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 800;
       color: var(--mute);
     }
 
-    .log-tag {
-      color: var(--ink);
-    }
-
+    .log-tag { color: var(--ink); }
     .log-detail {
       margin-top: 2px;
       font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--mute);
     }
 
     @supports not (scrollbar-color: auto) {
-      .svg-wrap, .edge-table-wrap, .log-list {
-        scrollbar-width: auto;
+      .svg-wrap, .edge-table-wrap, .log-list { scrollbar-width: auto; }
+      .svg-wrap::-webkit-scrollbar, .edge-table-wrap::-webkit-scrollbar, .log-list::-webkit-scrollbar {
+        width: 8px; height: 8px;
       }
-      .svg-wrap::-webkit-scrollbar,
-      .edge-table-wrap::-webkit-scrollbar,
-      .log-list::-webkit-scrollbar {
-        width: 8px;
-        height: 8px;
+      .svg-wrap::-webkit-scrollbar-thumb, .edge-table-wrap::-webkit-scrollbar-thumb, .log-list::-webkit-scrollbar-thumb {
+        background: var(--scrollbar-thumb); border-radius: 4px;
       }
-      .svg-wrap::-webkit-scrollbar-thumb,
-      .edge-table-wrap::-webkit-scrollbar-thumb,
-      .log-list::-webkit-scrollbar-thumb {
-        background: var(--scrollbar-thumb);
-        border-radius: 4px;
-      }
-      .svg-wrap::-webkit-scrollbar-track,
-      .edge-table-wrap::-webkit-scrollbar-track,
-      .log-list::-webkit-scrollbar-track {
+      .svg-wrap::-webkit-scrollbar-track, .edge-table-wrap::-webkit-scrollbar-track, .log-list::-webkit-scrollbar-track {
         background: var(--scrollbar-track);
       }
     }
@@ -666,7 +710,8 @@
     </div>
 
     <div class="controls">
-      <button class="ctrl primary" data-suite="models-all" data-target="emulate">전 명세 주행 (001~006)</button>
+      <button class="ctrl perf-btn" data-suite="perf" data-target="emulate">4x CPU 성능 + CLS + 3D 누수 감사</button>
+      <button class="ctrl primary" data-suite="models-all" data-target="emulate">전 명세 + CLS 주행 (001~006)</button>
       <button class="ctrl" data-suite="model" data-model="001" data-target="emulate">001</button>
       <button class="ctrl" data-suite="model" data-model="002" data-target="emulate">002</button>
       <button class="ctrl" data-suite="model" data-model="003" data-target="emulate">003</button>
@@ -674,21 +719,95 @@
       <button class="ctrl" data-suite="model" data-model="005" data-target="emulate">005</button>
       <button class="ctrl" data-suite="model" data-model="006" data-target="emulate">006</button>
       <button class="ctrl os-btn" data-suite="os-e2e" data-target="adb">Android OS + ADB 실구동</button>
-      <button class="ctrl os-btn" data-suite="model" data-model="002" data-target="adb">Android 002 주행</button>
+      <button class="ctrl os-btn" data-suite="model" data-model="002" data-target="adb">Android 002</button>
 
       <label class="speed-box" for="speed-range">
-        <span>관전 딜레이</span>
+        <span>딜레이</span>
         <input id="speed-range" type="range" min="0" max="1500" step="50" value="550" />
         <span id="speed-val">550ms</span>
       </label>
     </div>
   </header>
 
+  <!-- 6 Invisible Engineering Signals Strip -->
+  <section class="vitals-strip" aria-label="실시간 비가시 성능 및 레이아웃 지표">
+    <div class="vital-card" id="card-cls">
+      <div class="vital-head">
+        <span>CLS (미세 레이아웃 밀림)</span>
+        <span class="vital-state" id="state-cls">GOOD</span>
+      </div>
+      <div class="vital-val-row">
+        <span class="vital-val" id="val-cls">0.0000</span>
+      </div>
+      <div class="vital-sub" id="sub-cls">흔들린 요소 없음 (기준 &lt;= 0.10)</div>
+    </div>
+
+    <div class="vital-card" id="card-lcp">
+      <div class="vital-head">
+        <span>LCP / INP (체감 페인트 &amp; 반응)</span>
+        <span class="vital-state" id="state-lcp">GOOD</span>
+      </div>
+      <div class="vital-val-row">
+        <span class="vital-val" id="val-lcp">0ms</span>
+        <span class="vital-sub" id="val-inp">INP 0ms</span>
+      </div>
+      <div class="vital-sub" id="sub-lcp">최대 콘텐츠 페인트 대기 중</div>
+    </div>
+
+    <div class="vital-card" id="card-tbt">
+      <div class="vital-head">
+        <span>Main-Thread TBT (프리징)</span>
+        <span class="vital-state" id="state-tbt">GOOD</span>
+      </div>
+      <div class="vital-val-row">
+        <span class="vital-val" id="val-tbt">0ms</span>
+        <span class="vital-sub" id="val-lt-cnt">LongTask 0회</span>
+      </div>
+      <div class="vital-sub" id="sub-tbt">50ms 초과 블로킹 최대 0ms</div>
+    </div>
+
+    <div class="vital-card" id="card-heap">
+      <div class="vital-head">
+        <span>JS Heap 메모리 &amp; 추이</span>
+        <span class="vital-state" id="state-heap">STABLE</span>
+      </div>
+      <div class="vital-val-row">
+        <span class="vital-val" id="val-heap">0.0 MB</span>
+        <svg class="sparkline" id="heap-spark" viewBox="0 0 82 24">
+          <polyline id="heap-poly" fill="none" stroke="currentColor" stroke-width="2" points="" />
+        </svg>
+      </div>
+      <div class="vital-sub" id="sub-heap">DOM 0 nodes | Layout #0</div>
+    </div>
+
+    <div class="vital-card" id="card-gpu">
+      <div class="vital-head">
+        <span>Three.js WebGL 3D 예산</span>
+        <span class="vital-state" id="state-gpu">IDLE</span>
+      </div>
+      <div class="vital-val-row">
+        <span class="vital-val" id="val-gpu">Canvas 0</span>
+      </div>
+      <div class="vital-sub" id="sub-gpu">Geom 0 | Tex 0 | Tris 0</div>
+    </div>
+
+    <div class="vital-card" id="card-layout">
+      <div class="vital-head">
+        <span>360px 넘침 / 44px / 비식별</span>
+        <span class="vital-state" id="state-layout">CLEAN</span>
+      </div>
+      <div class="vital-val-row">
+        <span class="vital-val" id="val-layout">0px 넘침</span>
+      </div>
+      <div class="vital-sub" id="sub-layout">&lt;44px 0개 | 가림 0건 | 누출 0건</div>
+    </div>
+  </section>
+
   <main class="workspace">
-    <!-- Left: Live Device Screen + Touch Ripple Overlay -->
+    <!-- Left: Live Device Screen + Touch Ripple + CLS Shift & <44px Overlays -->
     <section class="pane">
       <div class="pane-head">
-        <h2>실시간 단말 화면 (Live Screen)</h2>
+        <h2>실시간 단말 화면 + CLS/터치 오버레이</h2>
         <span id="frame-badge" class="sub-badge">프레임 대기 중</span>
       </div>
       <div class="device-stage">
@@ -696,8 +815,9 @@
           <div class="phone-notch"></div>
           <div class="phone-screen" id="phone-screen">
             <div class="phone-empty" id="phone-empty">
-              상단 버튼을 누르거나 자동 주행이 시작되면<br />
-              실시간 모바일 화면과 접근성 터치 파동이 표시됩니다.
+              주행이 시작되면 실시간 화면 위에<br />
+              접근성 탭 파동(주황/보라), 미세 CLS 흔들림 박스(빨강 점선),<br />
+              44px 미달 터치 경고 박스(노랑 점선)가 자동 표시됩니다.
             </div>
             <img id="live-img" alt="실시간 기기 화면 스트림" />
             <div class="overlay-layer" id="overlay-layer"></div>
@@ -719,7 +839,7 @@
     <!-- Center: Live State Machine Graph + Edge Coverage Table -->
     <section class="pane">
       <div class="pane-head">
-        <h2 id="model-title">CAKE 선언형 접근성 상태 머신 그래프</h2>
+        <h2 id="model-title">CAKE 선언형 상태 머신 &amp; 심층 감사 그래프</h2>
         <span id="model-id-badge" class="sub-badge">모델 대기 중</span>
       </div>
       <div class="graph-body">
@@ -731,7 +851,7 @@
             <thead>
               <tr>
                 <th>출발 상태</th>
-                <th>이벤트 (Pure AXTree / ADB)</th>
+                <th>이벤트 (Pure AXTree / ADB / Perf)</th>
                 <th>도착 상태</th>
                 <th>판정</th>
               </tr>
@@ -742,10 +862,10 @@
       </div>
     </section>
 
-    <!-- Right: Real-Time AXTree & OS Telemetry -->
+    <!-- Right: Real-Time AXTree, Vitals & OS Telemetry -->
     <section class="pane col-logs">
       <div class="pane-head">
-        <h2>실시간 AXTree 및 Android OS 텔레메트리</h2>
+        <h2>실시간 AXTree / Vitals / Android OS 로그</h2>
         <span id="log-count" class="sub-badge">0 events</span>
       </div>
       <div class="log-list" id="log-list"></div>
@@ -778,9 +898,181 @@
     let frameCounter = 0;
     let lastFpsTs = performance.now();
     let totalLogs = 0;
-    let currentModel = null;
     let stateStatusMap = {};
     let edgeStatusMap = {};
+    let heapSeries = [];
+
+    function mapWebRectToScreen(rect, vw, vh) {
+      let nx = rect.x / Math.max(1, vw);
+      let ny = rect.y / Math.max(1, vh);
+      let nw = rect.w / Math.max(1, vw);
+      let nh = rect.h / Math.max(1, vh);
+      if (lastFrameSource === 'adb-os') {
+        const topChromePx = 304;
+        const dpr = 3.0;
+        ny = (topChromePx + rect.y * dpr) / 2400.0;
+        nh = (rect.h * dpr) / 2400.0;
+      }
+      return { nx, ny, nw, nh };
+    }
+
+    function setCardTone(cardId, stateId, tone, labelText) {
+      const card = document.getElementById(cardId);
+      const st = document.getElementById(stateId);
+      if (card) card.className = tone === 'good' ? 'vital-card' : `vital-card ${tone}`;
+      if (st) {
+        st.className = tone === 'good' ? 'vital-state' : `vital-state ${tone}`;
+        st.textContent = labelText;
+      }
+    }
+
+    function drawHeapSparkline() {
+      const poly = document.getElementById('heap-poly');
+      if (!poly || heapSeries.length < 2) return;
+      const minV = Math.min(...heapSeries);
+      const maxV = Math.max(...heapSeries, minV + 1);
+      const pts = heapSeries.map((v, i) => {
+        const x = (i / (heapSeries.length - 1)) * 80 + 1;
+        const y = 21 - ((v - minV) / (maxV - minV)) * 18;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      poly.setAttribute('points', pts);
+    }
+
+    function renderVitals(v) {
+      const vw = v.vw || 360;
+      const vh = v.vh || 800;
+
+      // 1) CLS + Shifted Element Overlay
+      const clsVal = Number(v.cls || 0);
+      document.getElementById('val-cls').textContent = clsVal.toFixed(4);
+      const shifts = v.newShifts || [];
+      if (shifts.length > 0) {
+        const latest = shifts[shifts.length - 1];
+        const src0 = (latest.sources || [])[0];
+        document.getElementById('sub-cls').textContent = src0
+          ? `최근 밀림: ${src0.selector} (+${latest.value})`
+          : `최근 밀림: +${latest.value}`;
+
+        // 폰 화면 위에 흔들린 요소의 이전 위치(점선) -> 현재 위치(실선) 오버레이 표시
+        for (const sh of shifts) {
+          if (sh.value < 0.001) continue;
+          for (const s of (sh.sources || []).slice(0, 2)) {
+            if (s.prev && s.prev.w > 2 && s.prev.h > 2) {
+              const pr = mapWebRectToScreen(s.prev, vw, vh);
+              const pBox = document.createElement('div');
+              pBox.className = 'cls-prev-box';
+              pBox.style.left = `${(pr.nx * 100).toFixed(2)}%`;
+              pBox.style.top = `${(pr.ny * 100).toFixed(2)}%`;
+              pBox.style.width = `${(pr.nw * 100).toFixed(2)}%`;
+              pBox.style.height = `${(pr.nh * 100).toFixed(2)}%`;
+              overlayLayer.appendChild(pBox);
+              setTimeout(() => { pBox.style.opacity = '0'; }, 1500);
+              setTimeout(() => { pBox.remove(); }, 1950);
+            }
+            if (s.curr && s.curr.w > 2 && s.curr.h > 2) {
+              const cr = mapWebRectToScreen(s.curr, vw, vh);
+              const cBox = document.createElement('div');
+              cBox.className = 'cls-curr-box';
+              cBox.style.left = `${(cr.nx * 100).toFixed(2)}%`;
+              cBox.style.top = `${(cr.ny * 100).toFixed(2)}%`;
+              cBox.style.width = `${(cr.nw * 100).toFixed(2)}%`;
+              cBox.style.height = `${(cr.nh * 100).toFixed(2)}%`;
+              const tag = document.createElement('span');
+              tag.className = 'cls-tag';
+              tag.textContent = `CLS +${sh.value}`;
+              cBox.appendChild(tag);
+              overlayLayer.appendChild(cBox);
+              setTimeout(() => { cBox.style.opacity = '0'; }, 1500);
+              setTimeout(() => { cBox.remove(); }, 1950);
+            }
+          }
+        }
+      }
+      if (clsVal > 0.1) setCardTone('card-cls', 'state-cls', 'bad', 'POOR >0.1');
+      else if (clsVal > 0.04) setCardTone('card-cls', 'state-cls', 'warn', 'WATCH');
+      else setCardTone('card-cls', 'state-cls', 'good', 'GOOD');
+
+      // 2) LCP & INP
+      const lcp = Number(v.lcpMs || 0);
+      const inp = Number(v.inpMs || 0);
+      document.getElementById('val-lcp').textContent = `${lcp}ms`;
+      document.getElementById('val-inp').textContent = `INP ${inp}ms`;
+      document.getElementById('sub-lcp').textContent = v.lcpElement
+        ? `LCP 요소: ${v.lcpElement}`
+        : `경로: ${v.route || '/'}`;
+      if (lcp > 2500 || inp > 200) setCardTone('card-lcp', 'state-lcp', 'bad', 'SLOW');
+      else if (lcp > 1600 || inp > 100) setCardTone('card-lcp', 'state-lcp', 'warn', 'FAIR');
+      else setCardTone('card-lcp', 'state-lcp', 'good', 'FAST');
+
+      // 3) Main-Thread TBT & LongTasks
+      const tbt = Number(v.tbtMs || 0);
+      const ltCnt = Number(v.longTaskCount || 0);
+      const maxLt = Number(v.maxLongTaskMs || 0);
+      document.getElementById('val-tbt').textContent = `${tbt}ms`;
+      document.getElementById('val-lt-cnt').textContent = `LongTask ${ltCnt}회`;
+      document.getElementById('sub-tbt').textContent = `최대 단일 블로킹 ${maxLt}ms`;
+      if (tbt > 300 || maxLt > 200) setCardTone('card-tbt', 'state-tbt', 'bad', 'BLOCKED');
+      else if (tbt > 120 || maxLt > 100) setCardTone('card-tbt', 'state-tbt', 'warn', 'JANK');
+      else setCardTone('card-tbt', 'state-tbt', 'good', 'SMOOTH');
+
+      // 4) JS Heap & Sparkline
+      const heap = Number(v.jsHeapMb || 0);
+      if (heap > 0) {
+        heapSeries.push(heap);
+        if (heapSeries.length > 36) heapSeries.shift();
+        drawHeapSparkline();
+      }
+      document.getElementById('val-heap').textContent = `${heap.toFixed(1)} MB`;
+      document.getElementById('sub-heap').textContent = `DOM ${v.domNodes || 0}개 | Layout #${v.layoutCount || 0}`;
+      const heapDelta = heapSeries.length >= 4 ? heap - heapSeries[0] : 0;
+      if (heapDelta > 15) setCardTone('card-heap', 'state-heap', 'bad', `+${heapDelta.toFixed(1)}MB`);
+      else if (heapDelta > 8) setCardTone('card-heap', 'state-heap', 'warn', 'GROWING');
+      else setCardTone('card-heap', 'state-heap', 'good', 'STABLE');
+
+      // 5) Three.js WebGL GPU
+      const gpu = v.gpu || {};
+      if (gpu.active) {
+        document.getElementById('val-gpu').textContent = `${gpu.mode} (${gpu.ageGroup || '-'})`;
+        document.getElementById('sub-gpu').textContent =
+          `Geom ${gpu.geometries} | Tex ${gpu.textures} | Tris ${gpu.triangles}`;
+        setCardTone('card-gpu', 'state-gpu', 'good', gpu.walking ? '30FPS WALK' : 'STATIC');
+      } else {
+        const cCnt = Number(v.canvasCount || 0);
+        document.getElementById('val-gpu').textContent = `Canvas ${cCnt}개`;
+        document.getElementById('sub-gpu').textContent = cCnt === 0 ? 'WebGL 컨텍스트 완전 해제됨' : '지도/기타 캔버스 활성';
+        setCardTone('card-gpu', 'state-gpu', 'good', cCnt === 0 ? 'DISPOSED' : 'ACTIVE');
+      }
+
+      // 6) Invisible Layout / 44px Touch / Privacy Leaks
+      const ov = Number(v.overflowPx || 0);
+      const sm = Number(v.smallTargetCount || 0);
+      const occ = Number(v.occludedCount || 0);
+      const lk = Number(v.privacyLeaks || 0) + Number(v.pageErrors || 0);
+      document.getElementById('val-layout').textContent = `${ov}px 넘침`;
+      document.getElementById('sub-layout').textContent = `<44px ${sm}개 | 가림 ${occ}건 | 오류/누출 ${lk}건`;
+
+      const isAdminRoute = String(v.route || '').startsWith('/admin');
+      if ((!isAdminRoute && ov > 1) || occ > 0 || lk > 0) {
+        setCardTone('card-layout', 'state-layout', 'bad', 'ISSUE');
+      } else if (!isAdminRoute && sm > 0) {
+        setCardTone('card-layout', 'state-layout', 'warn', '<44PX');
+        for (const t of (v.smallTargets || []).slice(0, 3)) {
+          const tr = mapWebRectToScreen({ x: t.left, y: t.top, w: t.width, h: t.height }, vw, vh);
+          const sBox = document.createElement('div');
+          sBox.className = 'small-target-box';
+          sBox.style.left = `${(tr.nx * 100).toFixed(2)}%`;
+          sBox.style.top = `${(tr.ny * 100).toFixed(2)}%`;
+          sBox.style.width = `${Math.max(4, tr.nw * 100).toFixed(2)}%`;
+          sBox.style.height = `${Math.max(3, tr.nh * 100).toFixed(2)}%`;
+          overlayLayer.appendChild(sBox);
+          setTimeout(() => { sBox.style.opacity = '0'; }, 1400);
+          setTimeout(() => { sBox.remove(); }, 1800);
+        }
+      } else {
+        setCardTone('card-layout', 'state-layout', 'good', 'CLEAN');
+      }
+    }
 
     function setRunningUi(running, statusObj = {}) {
       runButtons.forEach((b) => { b.disabled = Boolean(running); });
@@ -807,29 +1099,23 @@
     function showTapOverlay(tap) {
       let nx = tap.x / Math.max(1, tap.vw || 360);
       let ny = tap.y / Math.max(1, tap.vh || 800);
-      let nbx = tap.box ? tap.box.left / Math.max(1, tap.vw || 360) : null;
-      let nby = tap.box ? tap.box.top / Math.max(1, tap.vh || 800) : null;
-      let nbw = tap.box ? tap.box.width / Math.max(1, tap.vw || 360) : null;
-      let nbh = tap.box ? tap.box.height / Math.max(1, tap.vh || 800) : null;
 
-      // 전체 Android OS 프레임(1080x2400) 위에 Chrome WebView(360x675, DPR 3) 좌표 매핑
       if (lastFrameSource === 'adb-os' && tap.layer === 'web-ax') {
-        const topChromePx = 304;
-        const dpr = 3.0;
-        ny = (topChromePx + tap.y * dpr) / 2400.0;
-        if (tap.box) {
-          nby = (topChromePx + tap.box.top * dpr) / 2400.0;
-          nbh = (tap.box.height * dpr) / 2400.0;
-        }
+        ny = (304 + tap.y * 3.0) / 2400.0;
       }
 
-      if (nbx !== null && nbw !== null) {
+      if (tap.box) {
+        const br = mapWebRectToScreen(
+          { x: tap.box.left, y: tap.box.top, w: tap.box.width, h: tap.box.height },
+          tap.vw || 360,
+          tap.vh || 800,
+        );
         const boxEl = document.createElement('div');
         boxEl.className = 'ax-highlight';
-        boxEl.style.left = `${(nbx * 100).toFixed(2)}%`;
-        boxEl.style.top = `${(nby * 100).toFixed(2)}%`;
-        boxEl.style.width = `${Math.max(4, nbw * 100).toFixed(2)}%`;
-        boxEl.style.height = `${Math.max(2.5, nbh * 100).toFixed(2)}%`;
+        boxEl.style.left = `${(br.nx * 100).toFixed(2)}%`;
+        boxEl.style.top = `${(br.ny * 100).toFixed(2)}%`;
+        boxEl.style.width = `${Math.max(4, br.nw * 100).toFixed(2)}%`;
+        boxEl.style.height = `${Math.max(2.5, br.nh * 100).toFixed(2)}%`;
         const lbl = document.createElement('span');
         lbl.className = 'ax-label';
         lbl.textContent = `${tap.role}('${tap.name || ''}')`;
@@ -873,14 +1159,13 @@
       }
 
       logList.appendChild(div);
-      while (logList.children.length > 120) {
+      while (logList.children.length > 140) {
         logList.removeChild(logList.firstChild);
       }
       logList.scrollTop = logList.scrollHeight;
     }
 
     function renderModelGraph(model) {
-      currentModel = model;
       stateStatusMap = {};
       edgeStatusMap = {};
       modelTitleEl.textContent = model.title || model.modelId;
@@ -889,7 +1174,6 @@
       const states = model.states || [];
       const edges = model.edges || [];
 
-      // BFS 계층 레이아웃 계산
       const depth = {};
       depth[model.initial] = 0;
       const queue = [model.initial];
@@ -917,14 +1201,13 @@
 
       const layerKeys = Object.keys(layers).map(Number).sort((a, b) => a - b);
       const nodeW = 176;
-      const nodeH = 48;
-      const rowGap = 76;
+      const nodeH = 46;
+      const rowGap = 72;
       const canvasW = 780;
-      const canvasH = Math.max(380, layerKeys.length * rowGap + 60);
+      const canvasH = Math.max(340, layerKeys.length * rowGap + 56);
       svgEl.setAttribute('viewBox', `0 0 ${canvasW} ${canvasH}`);
       svgEl.innerHTML = '';
 
-      // 화살촉 마커 정의
       const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
       for (const [id, color] of [
         ['arrow-mute', '#64748b'],
@@ -951,14 +1234,14 @@
       const coords = {};
       layerKeys.forEach((lk, rIdx) => {
         const row = layers[lk];
-        const totalRowW = row.length * nodeW + (row.length - 1) * 34;
-        const startX = Math.max(18, (canvasW - totalRowW) / 2);
-        const y = 26 + rIdx * rowGap;
+        const totalRowW = row.length * nodeW + (row.length - 1) * 32;
+        const startX = Math.max(16, (canvasW - totalRowW) / 2);
+        const y = 22 + rIdx * rowGap;
         row.forEach((s, cIdx) => {
           coords[s.id] = {
-            x: startX + cIdx * (nodeW + 34),
+            x: startX + cIdx * (nodeW + 32),
             y,
-            cx: startX + cIdx * (nodeW + 34) + nodeW / 2,
+            cx: startX + cIdx * (nodeW + 32) + nodeW / 2,
             cy: y + nodeH / 2,
           };
         });
@@ -973,7 +1256,7 @@
         const isBack = b.y <= a.y;
         let dStr = '';
         if (isBack) {
-          const sideOffset = (idx % 2 === 0 ? -1 : 1) * 58;
+          const sideOffset = (idx % 2 === 0 ? -1 : 1) * 56;
           dStr = `M ${a.cx} ${a.cy} C ${a.cx + sideOffset * 2} ${a.cy}, ${b.cx + sideOffset * 2} ${b.cy}, ${b.cx} ${b.cy}`;
         } else {
           const startY = a.y + nodeH;
@@ -1005,13 +1288,13 @@
         const t1 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         t1.setAttribute('class', 'state-title');
         t1.setAttribute('x', '10');
-        t1.setAttribute('y', '20');
+        t1.setAttribute('y', '19');
         t1.textContent = s.id.length > 22 ? s.id.slice(0, 21) + '…' : s.id;
 
         const t2 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         t2.setAttribute('class', 'state-desc');
         t2.setAttribute('x', '10');
-        t2.setAttribute('y', '37');
+        t2.setAttribute('y', '35');
         const desc = s.description || '';
         t2.textContent = desc.length > 18 ? desc.slice(0, 17) + '…' : desc;
 
@@ -1020,7 +1303,6 @@
       });
       svgEl.appendChild(nodeGroup);
 
-      // 하단 전이 테이블 초기화
       edgeTbody.innerHTML = '';
       edges.forEach((e) => {
         const tr = document.createElement('tr');
@@ -1039,16 +1321,13 @@
     function updateStateNode(stateId, status) {
       stateStatusMap[stateId] = status;
       const el = svgEl.querySelector(`[data-state-id="${CSS.escape(stateId)}"]`);
-      if (el) {
-        el.setAttribute('class', `state-node ${status}`);
-      }
+      if (el) el.setAttribute('class', `state-node ${status}`);
     }
 
     function setEdgeActive(edgeId) {
       svgEl.querySelectorAll('.edge-path.active').forEach((p) => {
         const id = p.getAttribute('data-edge-id');
-        const prev = edgeStatusMap[id] || '';
-        p.setAttribute('class', `edge-path ${prev}`);
+        p.setAttribute('class', `edge-path ${edgeStatusMap[id] || ''}`);
       });
       edgeTbody.querySelectorAll('tr.edge-row.active').forEach((r) => r.classList.remove('active'));
 
@@ -1074,8 +1353,7 @@
       const pathEl = svgEl.querySelector(`[data-edge-id="${CSS.escape(edgeId)}"]`);
       if (pathEl) {
         pathEl.setAttribute('class', `edge-path ${result}`);
-        const marker = result === 'PASS' ? 'url(#arrow-pass)' : 'url(#arrow-fail)';
-        pathEl.setAttribute('marker-end', marker);
+        pathEl.setAttribute('marker-end', result === 'PASS' ? 'url(#arrow-pass)' : 'url(#arrow-fail)');
       }
       const row = edgeTbody.querySelector(`[data-row-id="${CSS.escape(edgeId)}"]`);
       if (row) row.classList.remove('active');
@@ -1113,6 +1391,11 @@
           }
         } else if (msg.type === 'tap') {
           showTapOverlay(msg);
+        } else if (msg.type === 'vitals') {
+          renderVitals(msg);
+        } else if (msg.type === 'vitals_history') {
+          heapSeries = (msg.items || []).map((i) => Number(i.jsHeapMb || 0)).filter((n) => n > 0);
+          drawHeapSparkline();
         } else if (msg.type === 'model_init') {
           renderModelGraph(msg);
         } else if (msg.type === 'state_update') {

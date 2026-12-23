@@ -40,6 +40,8 @@ class LiveTelemetryHub:
         self._loop: asyncio.AbstractEventLoop | None = None
         self.last_frame: dict[str, Any] | None = None
         self.last_model: dict[str, Any] | None = None
+        self.last_vitals: dict[str, Any] | None = None
+        self.vitals_history: list[dict[str, Any]] = []
         self.last_status: dict[str, Any] = {
             "running": False,
             "suite": "idle",
@@ -66,16 +68,20 @@ class LiveTelemetryHub:
         self._runner_callback = cb
 
     def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
-        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=48)
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=256)
         self._subscribers.add(q)
-        # 신규 접속 브라우저에 최신 상태/모델/프레임/최근 로그를 즉시 하이드레이션한다
+        # 신규 접속 브라우저에 최신 상태/모델/Vitals/최근 로그/마지막 화면 프레임을 즉시 하이드레이션한다
         self._push_to_queue(q, {"type": "status", **self.last_status})
         if self.last_model:
             self._push_to_queue(q, self.last_model)
-        if self.last_frame:
-            self._push_to_queue(q, self.last_frame)
+        if self.last_vitals:
+            self._push_to_queue(q, self.last_vitals)
+        if self.vitals_history:
+            self._push_to_queue(q, {"type": "vitals_history", "items": self.vitals_history[-40:]})
         for item in self.recent_logs[-40:]:
             self._push_to_queue(q, item)
+        if self.last_frame:
+            self._push_to_queue(q, self.last_frame)
         return q
 
     def unsubscribe(self, q: asyncio.Queue[dict[str, Any]]) -> None:
@@ -110,6 +116,24 @@ class LiveTelemetryHub:
             self.last_frame = payload
         elif event_type == "model_init":
             self.last_model = payload
+        elif event_type == "vitals":
+            self.last_vitals = payload
+            self.vitals_history.append(
+                {
+                    "label": payload.get("label", ""),
+                    "route": payload.get("route", ""),
+                    "cls": payload.get("cls", 0.0),
+                    "inpMs": payload.get("inpMs", 0),
+                    "tbtMs": payload.get("tbtMs", 0),
+                    "lcpMs": payload.get("lcpMs", 0),
+                    "jsHeapMb": payload.get("jsHeapMb", 0.0),
+                    "domNodes": payload.get("domNodes", 0),
+                    "geometries": (payload.get("gpu") or {}).get("geometries", 0),
+                    "triangles": (payload.get("gpu") or {}).get("triangles", 0),
+                }
+            )
+            if len(self.vitals_history) > 60:
+                self.vitals_history = self.vitals_history[-60:]
         elif event_type == "status":
             self.last_status.update(payload)
         elif event_type == "log":
@@ -364,6 +388,8 @@ class LiveDashboardServer:
                 snap = {
                     "status": LIVE_HUB.last_status,
                     "model": LIVE_HUB.last_model,
+                    "vitals": LIVE_HUB.last_vitals,
+                    "vitalsHistory": LIVE_HUB.vitals_history[-40:],
                     "logs": LIVE_HUB.recent_logs[-40:],
                 }
                 await self._send_json(writer, 200, snap)

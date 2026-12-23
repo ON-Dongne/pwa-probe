@@ -152,6 +152,7 @@ class DeclarativeMBTRunner:
         self.last_search_session_id: int | None = None
         self.active_route_patterns: list[str] = []
         self.disposable_alert_id: int | None = None
+        self.vitals_samples: list[dict[str, Any]] = []
 
     async def _clear_custom_routes(self) -> None:
         while self.active_route_patterns:
@@ -453,6 +454,44 @@ class DeclarativeMBTRunner:
         if isinstance(shot_cfg, dict) and shot_cfg.get("filename"):
             out_file = REPORTS_DIR / "screenshots" / str(shot_cfg["filename"])
             await self.ax.capture_node_screenshot(shot_cfg, out_file)
+
+        # 6) 비가시 엔지니어링 센서 샘플링 (CLS 흔들림 요소/좌표, INP, LongTask/TBT, JS Heap, WebGL GPU, 1px 넘침/가림)
+        try:
+            from .vitals_sensor import sample_invisible_vitals
+
+            v_sample = await sample_invisible_vitals(
+                self.session,
+                label=f"{model_id}:{state_name}",
+                emit_live=True,
+            )
+            self.vitals_samples.append(v_sample)
+            if v_sample["cls"] > 0.1:
+                findings.append(
+                    Finding(
+                        id=f"MBT-CLS-HIGH-{state_name}",
+                        category="PERF",
+                        severity="MEDIUM",
+                        route=actual_path,
+                        title=f"[상태 `{state_name}`] 누적 레이아웃 밀림(CLS={v_sample['cls']} > 0.1) 감지",
+                        detail="비동기 렌더링 중 화면 요소가 흔들려 오터치를 유발할 수 있습니다.",
+                        evidence={"cls": v_sample["cls"], "recentShifts": v_sample["newShifts"]},
+                        spec_ref="Core Web Vitals (CLS <= 0.1)",
+                    )
+                )
+            if v_sample["overflowPx"] > 1.0 and not actual_path.startswith("/admin"):
+                findings.append(
+                    Finding(
+                        id=f"MBT-OVERFLOW-{state_name}",
+                        category="UI",
+                        severity="HIGH",
+                        route=actual_path,
+                        title=f"[상태 `{state_name}`] 360px 뷰포트 가로 넘침 감지 (+{v_sample['overflowPx']}px)",
+                        detail="모바일 폭 바깥으로 삐져나간 요소가 있습니다.",
+                        spec_ref="frontend/CLAUDE.md (360px 가로 넘침 금지)",
+                    )
+                )
+        except Exception:  # noqa: BLE001
+            pass
 
         return findings
 
@@ -863,6 +902,7 @@ class DeclarativeMBTRunner:
         states: dict[str, Any] = model["states"]
         initial = str(model["initial"])
         edges = model_edges(model)
+        self.vitals_samples = []
 
         from .live_hub import LIVE_HUB
 
@@ -1057,6 +1097,16 @@ class DeclarativeMBTRunner:
             k: sum(1 for v in results.values() if v == k)
             for k in ("PASS", "FAIL", "PENDING", "ERROR", "FLAKY", "BLOCKED")
         }
+        vitals_summary = {
+            "samples": len(self.vitals_samples),
+            "maxCls": max((s["cls"] for s in self.vitals_samples), default=0.0),
+            "maxLcpMs": max((s["lcpMs"] for s in self.vitals_samples), default=0),
+            "maxInpMs": max((s["inpMs"] for s in self.vitals_samples), default=0),
+            "maxTbtMs": max((s["tbtMs"] for s in self.vitals_samples), default=0),
+            "peakJsHeapMb": max((s["jsHeapMb"] for s in self.vitals_samples), default=0.0),
+            "peakDomNodes": max((s["domNodes"] for s in self.vitals_samples), default=0),
+            "maxOverflowPx": max((s["overflowPx"] for s in self.vitals_samples), default=0.0),
+        }
         metrics = {
             "mbt_model": {
                 "modelId": model_id,
@@ -1067,6 +1117,7 @@ class DeclarativeMBTRunner:
                 "passedTransitions": counts["PASS"],
                 "resultCounts": counts,
                 "resets": resets,
+                "invisibleVitals": vitals_summary,
                 "transitions": [
                     {"from": s, "event": e, "to": d, "result": results.get((s, e, d), "BLOCKED")}
                     for (s, e, d) in edges

@@ -5,7 +5,9 @@ from typing import Any
 import urllib.parse
 
 from .config import Finding
+from .live_hub import LIVE_HUB
 from .session import ActiveSession
+from .vitals_sensor import sample_invisible_vitals
 
 PERF_ROUTES = [
     ("/", "홈 (KakaoMap + 경보 카드)"),
@@ -40,6 +42,35 @@ async def run_perf_pwa_audit(
     page = session.page
     perf_rows: list[dict[str, Any]] = []
 
+    if LIVE_HUB.enabled:
+        LIVE_HUB.emit(
+            "model_init",
+            {
+                "modelId": "ondongne-perf-cls-memory-audit",
+                "title": f"모바일 {cpu_throttle_rate}x CPU 감속 Core Web Vitals(LCP/CLS/TBT) + Three.js 30fps 상한/메모리 누수 심층 감사",
+                "initial": "cpu_throttle_ready",
+                "states": [
+                    {"id": "cpu_throttle_ready", "description": f"모바일 {cpu_throttle_rate}x CPU 스로틀링 활성화", "specRef": "CDP CPU Throttling"},
+                    {"id": "route_home_vitals", "description": "홈(/) LCP, CLS, TBT, Layout 계측", "specRef": "Core Web Vitals"},
+                    {"id": "route_detail_3d_fps", "description": "상세(/alerts/1) 3D 30fps 상한 & GPU 계측", "specRef": "006 FR-013, FR-023"},
+                    {"id": "route_searching_vitals", "description": "수색(/searching) 렌더링 & CLS 계측", "specRef": "002 Searching Perf"},
+                    {"id": "route_my_vitals", "description": "마이(/my) LCP, CLS, Heap 계측", "specRef": "002 My Perf"},
+                    {"id": "webgl_leak_5cycles", "description": "홈 <-> 3D 상세 5회 왕복 JS Heap/Canvas 누수", "specRef": "006 R3-3, R6-5"},
+                    {"id": "pwa_workbox_audit", "description": "PWA 매니페스트 & SW /api/* 가로채기 점검", "specRef": "002 FR-026"},
+                ],
+                "edges": [
+                    {"id": "cpu_throttle_ready::PROFILE_HOME::route_home_vitals", "from": "cpu_throttle_ready", "event": "PROFILE_HOME", "to": "route_home_vitals"},
+                    {"id": "route_home_vitals::PROFILE_DETAIL_3D::route_detail_3d_fps", "from": "route_home_vitals", "event": "PROFILE_DETAIL_3D", "to": "route_detail_3d_fps"},
+                    {"id": "route_detail_3d_fps::PROFILE_SEARCHING::route_searching_vitals", "from": "route_detail_3d_fps", "event": "PROFILE_SEARCHING", "to": "route_searching_vitals"},
+                    {"id": "route_searching_vitals::PROFILE_MY::route_my_vitals", "from": "route_searching_vitals", "event": "PROFILE_MY", "to": "route_my_vitals"},
+                    {"id": "route_my_vitals::STRESS_3D_5X_CYCLES::webgl_leak_5cycles", "from": "route_my_vitals", "event": "STRESS_3D_5X_CYCLES", "to": "webgl_leak_5cycles"},
+                    {"id": "webgl_leak_5cycles::AUDIT_PWA_SW::pwa_workbox_audit", "from": "webgl_leak_5cycles", "event": "AUDIT_PWA_SW", "to": "pwa_workbox_audit"},
+                ],
+            },
+        )
+        LIVE_HUB.emit("state_update", {"state": "cpu_throttle_ready", "status": "verified"})
+        LIVE_HUB.emit("status", {"passed": 0, "failed": 0, "total": 6})
+
     # 1) 모바일 CPU/네트워크 스로틀링 적용 (에뮬레이션 기본, 실기기에서도 CDP 지원 범위 내 동작)
     if session.target == "emulate" and cpu_throttle_rate > 1:
         try:
@@ -47,53 +78,50 @@ async def run_perf_pwa_audit(
         except Exception:  # noqa: BLE001
             pass
 
+    perf_edge_meta = [
+        ("cpu_throttle_ready::PROFILE_HOME::route_home_vitals", "cpu_throttle_ready", "PROFILE_HOME", "route_home_vitals"),
+        ("route_home_vitals::PROFILE_DETAIL_3D::route_detail_3d_fps", "route_home_vitals", "PROFILE_DETAIL_3D", "route_detail_3d_fps"),
+        ("route_detail_3d_fps::PROFILE_SEARCHING::route_searching_vitals", "route_detail_3d_fps", "PROFILE_SEARCHING", "route_searching_vitals"),
+        ("route_searching_vitals::PROFILE_MY::route_my_vitals", "route_searching_vitals", "PROFILE_MY", "route_my_vitals"),
+    ]
+    passed_stages = 0
+
     try:
-        for route_path, label in PERF_ROUTES:
+        for idx_r, (route_path, label) in enumerate(PERF_ROUTES):
+            e_id, e_from, e_ev, e_to = perf_edge_meta[idx_r]
+            if LIVE_HUB.enabled:
+                LIVE_HUB.emit("edge_active", {"id": e_id, "from": e_from, "event": e_ev, "to": e_to})
+                LIVE_HUB.log("PERF-SCAN", f"[{cpu_throttle_rate}x CPU] `{route_path}` ({label}) 계측 중...")
+
             full_url = f"{session.base_url}{route_path}"
             await page.goto("about:blank")
             await page.goto(full_url, wait_until="networkidle", timeout=15000)
-            await page.wait_for_timeout(500)
+            await page.wait_for_timeout(550)
 
             snap = await page.evaluate("() => window.__ondProbe ? window.__ondProbe.getSnapshot() : {}")
             heap_mb = await _get_js_heap_mb(session)
 
             idle_raf: int | str = "-"
             if route_path == "/alerts/1":
-                # Three.js Figure3D: 드래그 시작(pointerdown)으로 autoRotate를 멈춘 뒤에도
-                # 정지 화면에서 매 프레임 WebGL render 루프가 계속 도는지 1초간 측정
-                stage = page.locator(".figure .stage")
-                if await stage.count() > 0:
-                    box = await stage.first.bounding_box()
-                    if box:
-                        await page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-                        await page.mouse.down()
-                        await page.wait_for_timeout(60)
-                        await page.mouse.up()
-                        await page.wait_for_timeout(200)
+                # 006 명세: 걷는 마네킹은 30fps 상한으로 제한(FR-013, SC-014)되며, 60fps 이상 무제한 루프는 발열 위반이다
                 await page.evaluate("() => window.__ondProbe && window.__ondProbe.startRafCount()")
                 await page.wait_for_timeout(1000)
                 idle_raf = int(
                     await page.evaluate("() => window.__ondProbe ? window.__ondProbe.stopRafCount() : 0")
                 )
 
-                if isinstance(idle_raf, int) and idle_raf >= 30:
+                if isinstance(idle_raf, int) and idle_raf > 45:
                     findings.append(
                         Finding(
-                            id="PERF-THREE-IDLE-LOOP",
+                            id="PERF-THREE-FPS-CAP-EXCEEDED",
                             category="PERF",
                             severity="MEDIUM",
                             route="/alerts/1",
-                            title=f"Three.js `Figure3D`가 회전 정지 후에도 초당 {idle_raf}회 무한 WebGL 렌더링을 수행함",
-                            detail=(
-                                "사용자가 모델을 터치해 `autoRotate = false`가 된 뒤에도 `requestAnimationFrame` 루프가 멈추지 않고 "
-                                "매 프레임 `renderer.render(scene, camera)`를 호출해 모바일 배터리 소모와 발열을 유발합니다."
-                            ),
-                            evidence={"idleRafPerSec": idle_raf},
-                            spec_ref="모바일 PWA 배터리·발열 최적화 (`Figure3D.vue`)",
-                            suggestion=(
-                                "`autoRotate` 중일 때만 루프를 돌리고 정지 상태에서는 `OrbitControls`의 `'change'` 이벤트에만 렌더링하거나, "
-                                "`IntersectionObserver`로 화면 밖 스크롤 시 루프를 일시정지하세요. 또한 동일 색상 Mesh들의 `MeshStandardMaterial` 인스턴스를 공유하세요."
-                            ),
+                            title=f"Three.js `Figure3D` 렌더링 루프가 30fps 상한을 초과해 초당 {idle_raf}회 호출됨",
+                            detail="모바일 발열 및 배터리 절약을 위한 30fps 프레임 상한(006 FR-013)을 초과했습니다.",
+                            evidence={"rafPerSec": idle_raf},
+                            spec_ref="006 FR-013 & SC-014 (모바일 30fps 상한)",
+                            suggestion="30fps 프레임 스텝 제한과 화면 이탈 시 `IntersectionObserver` 일시정지를 확인하세요.",
                         )
                     )
 
@@ -160,6 +188,21 @@ async def run_perf_pwa_audit(
                         suggestion="Three.js 초기화나 무거운 연산을 첫 페인트(`requestIdleCallback` / 다음 프레임) 이후로 지연하세요.",
                     )
                 )
+
+            if LIVE_HUB.enabled:
+                await sample_invisible_vitals(session, label=f"PERF:{route_path}")
+                route_ok = lcp_ms <= 2500 and cls_val <= 0.1
+                if route_ok:
+                    passed_stages += 1
+                LIVE_HUB.emit("edge_result", {"id": e_id, "from": e_from, "event": e_ev, "to": e_to, "result": "PASS" if route_ok else "FAIL"})
+                LIVE_HUB.emit("state_update", {"state": e_to, "status": "verified" if route_ok else "failed"})
+                LIVE_HUB.emit("status", {"passed": passed_stages, "failed": (idx_r + 1) - passed_stages, "total": 6})
+                LIVE_HUB.log(
+                    "VITALS",
+                    f"`{route_path}` LCP={lcp_ms}ms | CLS={cls_val:.4f} | TBT={tbt_ms}ms | Heap={heap_mb}MB | rAF={idle_raf}/s",
+                    level="pass" if route_ok else "warn",
+                )
+                await LIVE_HUB.pace(0.8)
     finally:
         if session.target == "emulate" and cpu_throttle_rate > 1:
             try:
@@ -168,8 +211,15 @@ async def run_perf_pwa_audit(
                 pass
 
     # 2) 홈 <-> 상세(Three.js Figure3D) 5회 왕복 메모리 & WebGL Canvas 누수 점검
+    if LIVE_HUB.enabled:
+        LIVE_HUB.emit(
+            "edge_active",
+            {"id": "route_my_vitals::STRESS_3D_5X_CYCLES::webgl_leak_5cycles", "from": "route_my_vitals", "event": "STRESS_3D_5X_CYCLES", "to": "webgl_leak_5cycles"},
+        )
+        LIVE_HUB.log("MEM-STRESS", "홈 <-> 3D 마네킹 상세 5회 반복 왕복 WebGL/JS Heap 메모리 누수 측정 시작")
+
     await page.goto(f"{session.base_url}/", wait_until="domcontentloaded")
-    await page.wait_for_timeout(200)
+    await page.wait_for_timeout(250)
     try:
         await session.cdp.send("HeapProfiler.collectGarbage")
     except Exception:  # noqa: BLE001
@@ -177,16 +227,20 @@ async def run_perf_pwa_audit(
     start_heap = await _get_js_heap_mb(session) or 0.0
 
     cycles = 5
-    for _ in range(cycles):
+    for cyc in range(1, cycles + 1):
         await page.goto(f"{session.base_url}/alerts/1", wait_until="domcontentloaded")
-        await page.wait_for_timeout(250)
-        back = page.get_by_role("link", name="← 뒤로")
+        await page.wait_for_timeout(350)
+        if LIVE_HUB.enabled:
+            await sample_invisible_vitals(session, label=f"3D-Cycle#{cyc}:detail")
+        back = page.get_by_role("link", name="뒤로")
         if await back.count() > 0:
             await back.first.click()
-            await page.wait_for_timeout(180)
+            await page.wait_for_timeout(220)
         else:
             await page.goto(f"{session.base_url}/", wait_until="domcontentloaded")
-            await page.wait_for_timeout(180)
+            await page.wait_for_timeout(220)
+        if LIVE_HUB.enabled:
+            await sample_invisible_vitals(session, label=f"3D-Cycle#{cyc}:home")
 
     try:
         await session.cdp.send("HeapProfiler.collectGarbage")
@@ -211,11 +265,31 @@ async def run_perf_pwa_audit(
                 severity="HIGH",
                 route="/alerts/1",
                 title=f"상세 화면 {cycles}회 반복 진입 후 JS Heap {delta_heap}MB 누적 증가 (메모리 누수 의심)",
-                detail="화면 전환 후에도 해제되지 않은 Three.js 지오메트리·머티리얼·이벤트 리스너가 누적되고 있습니다.",
+                detail="화면 전환 후에도 해제되지 않은 Three.js 지오메트리, 머티리얼, 이벤트 리스너가 누적되고 있습니다.",
                 evidence=memory_report,
                 spec_ref="모바일 PWA 장기 실행 안정성",
                 suggestion="`onBeforeUnmount`에서 `renderer.forceContextLoss()` 및 모든 Material/Texture/Observer 해제를 확인하세요.",
             )
+        )
+
+    if LIVE_HUB.enabled:
+        leak_ok = delta_heap <= 12.0 and remaining_canvases == 0
+        if leak_ok:
+            passed_stages += 1
+        LIVE_HUB.emit(
+            "edge_result",
+            {"id": "route_my_vitals::STRESS_3D_5X_CYCLES::webgl_leak_5cycles", "from": "route_my_vitals", "event": "STRESS_3D_5X_CYCLES", "to": "webgl_leak_5cycles", "result": "PASS" if leak_ok else "FAIL"},
+        )
+        LIVE_HUB.emit("state_update", {"state": "webgl_leak_5cycles", "status": "verified" if leak_ok else "failed"})
+        LIVE_HUB.emit("status", {"passed": passed_stages, "failed": 5 - passed_stages, "total": 6})
+        LIVE_HUB.log(
+            "MEM-RESULT",
+            f"3D 5회 왕복 완료: Heap {start_heap}MB -> {end_heap}MB (증감 {delta_heap:+.2f}MB), 잔여 Canvas={remaining_canvases}개",
+            level="pass" if leak_ok else "fail",
+        )
+        LIVE_HUB.emit(
+            "edge_active",
+            {"id": "webgl_leak_5cycles::AUDIT_PWA_SW::pwa_workbox_audit", "from": "webgl_leak_5cycles", "event": "AUDIT_PWA_SW", "to": "pwa_workbox_audit"},
         )
 
     # 3) PWA Manifest · 아이콘 · 테마 컬러 · Workbox Service Worker `/api/` 캐시 간섭 점검
@@ -355,6 +429,22 @@ async def run_perf_pwa_audit(
                 spec_ref="002 contracts/frontend-common.md 6절 (`workbox.navigateFallbackDenylist: [/^\\/api\\//]`)",
                 suggestion="`vite.config.js` `VitePWA({ workbox: { navigateFallbackDenylist: [/^\\/api\\//], runtimeCaching: [] } })`를 설정하세요.",
             )
+        )
+
+    if LIVE_HUB.enabled:
+        pwa_ok = not pwa_info["apiFallbackHijacked"]
+        if pwa_ok:
+            passed_stages += 1
+        LIVE_HUB.emit(
+            "edge_result",
+            {"id": "webgl_leak_5cycles::AUDIT_PWA_SW::pwa_workbox_audit", "from": "webgl_leak_5cycles", "event": "AUDIT_PWA_SW", "to": "pwa_workbox_audit", "result": "PASS" if pwa_ok else "FAIL"},
+        )
+        LIVE_HUB.emit("state_update", {"state": "pwa_workbox_audit", "status": "verified" if pwa_ok else "failed"})
+        LIVE_HUB.emit("status", {"passed": passed_stages, "failed": 6 - passed_stages, "total": 6})
+        LIVE_HUB.log(
+            "PWA-RESULT",
+            f"PWA 감사: SW 등록={pwa_info['swRegistrations']}개, /api/* 가로채기={pwa_info['apiFallbackHijacked']}",
+            level="pass" if pwa_ok else "fail",
         )
 
     return findings, {

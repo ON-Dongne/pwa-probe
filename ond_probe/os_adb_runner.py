@@ -45,6 +45,7 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
     shots_dir.mkdir(parents=True, exist_ok=True)
 
     from .live_hub import LIVE_HUB
+    from .vitals_sensor import sample_invisible_vitals
 
     if LIVE_HUB.enabled:
         LIVE_HUB.emit(
@@ -260,6 +261,7 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
         )
 
     if LIVE_HUB.enabled:
+        await sample_invisible_vitals(session, label="OS_PERM")
         res_s1 = "PASS" if os_perm_passed else "FAIL"
         LIVE_HUB.emit("edge_result", {"id": "adb_tunnel_ready::OS_PERM::os_perm_verified", "from": "adb_tunnel_ready", "event": "OS_PERM", "to": "os_perm_verified", "result": res_s1})
         LIVE_HUB.emit("state_update", {"state": "os_perm_verified", "status": "verified" if os_perm_passed else "failed"})
@@ -355,6 +357,7 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
         )
 
     if LIVE_HUB.enabled:
+        await sample_invisible_vitals(session, label="OS_LIFECYCLE")
         res_s2 = "PASS" if lifecycle_passed else "FAIL"
         p_cnt = sum(1 for v in scenarios.values() if v.get("status") == "PASS")
         LIVE_HUB.emit("edge_result", {"id": "os_perm_verified::OS_LIFECYCLE::os_lifecycle_verified", "from": "os_perm_verified", "event": "OS_LIFECYCLE", "to": "os_lifecycle_verified", "result": res_s2})
@@ -472,6 +475,7 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
         )
 
     if LIVE_HUB.enabled:
+        await sample_invisible_vitals(session, label="OS_NET_BLACKOUT")
         res_s3 = "PASS" if net_blackout_passed else "FAIL"
         p_cnt = sum(1 for v in scenarios.values() if v.get("status") == "PASS")
         LIVE_HUB.emit("edge_result", {"id": "os_lifecycle_verified::OS_NET_BLACKOUT::os_net_blackout_verified", "from": "os_lifecycle_verified", "event": "OS_NET_BLACKOUT", "to": "os_net_blackout_verified", "result": res_s3})
@@ -542,6 +546,7 @@ async def run_os_adb_e2e(session: ActiveSession) -> tuple[list[Finding], dict[st
 
     passed_cnt = sum(1 for v in scenarios.values() if v.get("status") == "PASS")
     if LIVE_HUB.enabled:
+        await sample_invisible_vitals(session, label="OS_VIEWPORT")
         res_s4 = "PASS" if not viewport_failed else "FAIL"
         LIVE_HUB.emit("edge_result", {"id": "os_net_blackout_verified::OS_VIEWPORT::os_viewport_verified", "from": "os_net_blackout_verified", "event": "OS_VIEWPORT", "to": "os_viewport_verified", "result": res_s4})
         LIVE_HUB.emit("state_update", {"state": "os_viewport_verified", "status": "verified" if not viewport_failed else "failed"})

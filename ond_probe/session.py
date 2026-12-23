@@ -274,17 +274,31 @@ INSTRUMENTATION_INIT_SCRIPT = r"""
     lcpMs: 0,
     lcpElement: '',
     cls: 0,
+    clsShifts: [],
+    inpMs: 0,
+    lastEventMs: 0,
+    lastEventName: '',
     longTasks: [],
     rafCount: 0,
     rafCounting: false,
   };
 
-  // Performance Observers (LCP, CLS, LongTask)
+  const describeDomNode = (el) => {
+    if (!el || !el.tagName) return 'unknown';
+    const tag = el.tagName.toLowerCase();
+    const id = el.id ? '#' + el.id : '';
+    const cls = (el.className && typeof el.className === 'string')
+      ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.')
+      : '';
+    return tag + id + cls;
+  };
+
+  // Performance Observers (LCP, CLS with exact shifted rects, Event/INP, LongTask)
   try {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries()) {
         state.lcpMs = Math.max(state.lcpMs, e.startTime);
-        state.lcpElement = e.element ? (e.element.tagName + (e.element.className ? '.' + String(e.element.className).split(' ')[0] : '')) : '';
+        state.lcpElement = describeDomNode(e.element);
       }
     }).observe({ type: 'largest-contentful-paint', buffered: true });
   } catch {}
@@ -292,9 +306,47 @@ INSTRUMENTATION_INIT_SCRIPT = r"""
   try {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries()) {
-        if (!e.hadRecentInput) state.cls += e.value;
+        if (!e.hadRecentInput) {
+          state.cls += e.value;
+          const srcs = (e.sources || []).slice(0, 3).map((s) => ({
+            selector: describeDomNode(s.node),
+            prev: s.previousRect ? {
+              x: Math.round(s.previousRect.x),
+              y: Math.round(s.previousRect.y),
+              w: Math.round(s.previousRect.width),
+              h: Math.round(s.previousRect.height),
+            } : null,
+            curr: s.currentRect ? {
+              x: Math.round(s.currentRect.x),
+              y: Math.round(s.currentRect.y),
+              w: Math.round(s.currentRect.width),
+              h: Math.round(s.currentRect.height),
+            } : null,
+          }));
+          if (e.value >= 0.0005) {
+            state.clsShifts.push({
+              ts: Math.round(e.startTime),
+              value: Number(e.value.toFixed(4)),
+              sources: srcs,
+            });
+            if (state.clsShifts.length > 30) state.clsShifts.shift();
+          }
+        }
       }
     }).observe({ type: 'layout-shift', buffered: true });
+  } catch {}
+
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        const dur = Math.round(e.duration || 0);
+        if (dur > 0) {
+          state.lastEventMs = dur;
+          state.lastEventName = e.name || 'interaction';
+          state.inpMs = Math.max(state.inpMs, dur);
+        }
+      }
+    }).observe({ type: 'event', durationThreshold: 16, buffered: true });
   } catch {}
 
   try {
@@ -395,15 +447,27 @@ INSTRUMENTATION_INIT_SCRIPT = r"""
         lcpMs: Math.round(state.lcpMs),
         lcpElement: state.lcpElement,
         cls: Number(state.cls.toFixed(4)),
+        clsShifts: state.clsShifts.slice(-8),
+        inpMs: Math.round(state.inpMs),
+        lastEventMs: Math.round(state.lastEventMs),
+        lastEventName: state.lastEventName,
         longTaskCount: state.longTasks.length,
         totalBlockingTimeMs: state.longTasks.reduce((acc, t) => acc + Math.max(0, t.duration - 50), 0),
         maxLongTaskMs: state.longTasks.reduce((acc, t) => Math.max(acc, t.duration), 0),
         rafCount: state.rafCount,
       };
     },
+    drainRecentShifts() {
+      const out = state.clsShifts.slice();
+      state.clsShifts = [];
+      return out;
+    },
     resetPerf() {
       state.lcpMs = 0;
       state.cls = 0;
+      state.clsShifts = [];
+      state.inpMs = 0;
+      state.lastEventMs = 0;
       state.longTasks = [];
     },
     startRafCount() {
