@@ -188,6 +188,43 @@
     button.ctrl.os-btn { background: var(--os); border-color: var(--os); color: #ffffff; }
     button.ctrl:disabled { opacity: 0.45; cursor: not-allowed; }
 
+    #nl-controls { width: 100%; gap: 8px; font-size: 12px; }
+    #nl-goal {
+      flex: 1 1 290px;
+      min-width: 0;
+      max-width: 550px;
+      height: 32px;
+      padding: 0 10px;
+      background: var(--panel-sub);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+    }
+    #nl-notice { color: var(--mute); }
+    #live-img.interactive { cursor: crosshair; }
+    #artifacts {
+      width: min(620px, 94vw);
+      max-height: 80dvh;
+      background: var(--panel);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px;
+      font-size: 13px;
+    }
+    #artifacts::backdrop { background: rgb(0 0 0 / 45%); }
+    #artifacts h2 { margin: 5px 0 12px; font-size: 16px; }
+    #artifacts form { float: right; }
+    #artifacts a {
+      display: block;
+      padding: 10px 0;
+      overflow-wrap: anywhere;
+      border-top: 1px solid var(--line);
+      color: var(--ink);
+    }
+    #artifacts a:hover { color: var(--brand); }
+    #replay-list { margin-bottom: 20px; }
+
     .speed-box {
       display: inline-flex;
       align-items: center;
@@ -306,7 +343,7 @@
       gap: 12px;
       padding: 10px 16px 14px;
       min-height: 0;
-      height: calc(100dvh - 142px);
+      height: max(500px, calc(100dvh - 184px));
     }
 
     @media (max-width: 1220px) {
@@ -727,7 +764,23 @@
         <span id="speed-val">550ms</span>
       </label>
     </div>
+    <form class="controls" id="nl-controls">
+      <label for="nl-goal"><strong>자연어 목표</strong></label>
+      <input id="nl-goal" required maxlength="500" placeholder="예) 비로그인으로 112 안전 안내 시트 열어줘" />
+      <button class="ctrl primary" type="submit" id="nl-start">목표 실행</button>
+      <button class="ctrl" type="button" id="nl-finish" disabled>주행 종료</button>
+      <button class="ctrl" type="button" id="show-artifacts">실패 리플레이 · 수정 제안</button>
+      <span role="status" id="nl-notice">자연어 주행 중 단말 화면을 클릭해 개입할 수 있습니다.</span>
+    </form>
   </header>
+
+  <dialog id="artifacts" aria-label="실패 분석 기록">
+    <form method="dialog"><button class="ctrl">닫기</button></form>
+    <h2>실패 리플레이</h2>
+    <div id="replay-list"></div>
+    <h2>모델 수정 제안</h2>
+    <div id="healing-list"></div>
+  </dialog>
 
   <!-- 6 Invisible Engineering Signals Strip -->
   <section class="vitals-strip" aria-label="실시간 비가시 성능 및 레이아웃 지표">
@@ -893,6 +946,66 @@
     const speedRange = document.getElementById('speed-range');
     const speedVal = document.getElementById('speed-val');
     const runButtons = Array.from(document.querySelectorAll('button.ctrl[data-suite]'));
+    const goal = document.getElementById('nl-goal');
+    const finish = document.getElementById('nl-finish');
+    const notice = document.getElementById('nl-notice');
+    const status = {};
+    let acceptingTaps = false;
+
+    async function postControl(path, payload) {
+      try {
+        const res = await fetch(path, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const result = await res.json();
+        notice.textContent = result.message || result.error || '요청이 완료되었습니다.';
+        return result.ok;
+      } catch {
+        notice.textContent = '연결을 확인하고 다시 시도하세요.';
+        return false;
+      }
+    }
+
+    document.getElementById('nl-controls').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (status.running) return;
+      postControl('/api/run', { suite: 'nl', target: 'emulate', goal: goal.value.trim(),
+                                stepDelayMs: Number(speedRange.value) });
+    });
+    finish.addEventListener('click', async () => {
+      if (await postControl('/api/intervene', { kind: 'finish' })) finish.disabled = true;
+    });
+    liveImg.addEventListener('click', (ev) => {
+      if (!acceptingTaps || finish.disabled || lastFrameSource !== 'cdp') return;
+      const rect = liveImg.getBoundingClientRect();
+      postControl('/api/intervene', { kind: 'tap',
+        nx: (ev.clientX - rect.left) / rect.width, ny: (ev.clientY - rect.top) / rect.height });
+    });
+
+    async function showList(path, id) {
+      const list = document.getElementById(id);
+      list.textContent = '불러오는 중…';
+      try {
+        const result = await (await fetch(path)).json();
+        list.textContent = result.items.length ? '' : '아직 기록이 없습니다.';
+        for (const item of result.items) {
+          const link = document.createElement('a');
+          link.href = item.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = [item.model, item.detail, new Date(item.time).toLocaleString('ko-KR')].join(' · ');
+          list.appendChild(link);
+        }
+      } catch {
+        list.textContent = '기록을 불러오지 못했습니다.';
+      }
+    }
+    document.getElementById('show-artifacts').addEventListener('click', () => {
+      document.getElementById('artifacts').showModal();
+      showList('/api/replays', 'replay-list');
+      showList('/api/healing', 'healing-list');
+    });
 
     let lastFrameSource = 'cdp';
     let frameCounter = 0;
@@ -1075,10 +1188,29 @@
     }
 
     function setRunningUi(running, statusObj = {}) {
+      const wasNL = status.running && status.suite === 'nl';
+      Object.assign(status, statusObj);
+      const isNL = running && status.suite === 'nl';
+      document.getElementById('nl-start').disabled = goal.disabled = running;
+      if (isNL && !wasNL) {
+        finish.disabled = false;
+        notice.textContent = '단말 화면에서 조작할 요소를 클릭하세요.';
+        liveImg.style.display = 'none';
+        phoneEmpty.style.display = 'block';
+        modelTitleEl.textContent = '자연어 주행 · 동작은 로그에서 확인하세요';
+        modelIdBadge.textContent = 'NL';
+        svgEl.replaceChildren();
+        edgeTbody.replaceChildren();
+      } else if (!isNL) {
+        if (wasNL) notice.textContent = '주행 종료 · 결과는 로그에서 확인하세요.';
+        finish.disabled = true;
+        acceptingTaps = false;
+        liveImg.classList.remove('interactive');
+      }
       runButtons.forEach((b) => { b.disabled = Boolean(running); });
       runDot.className = running ? 'dot busy' : 'dot';
       runLabel.textContent = running
-        ? `실행 중: ${statusObj.suite || ''} (${statusObj.target || 'emulate'})`
+        ? `실행 중: ${status.suite || ''} (${status.target || 'emulate'})`
         : '대기 중 (주행 가능)';
       if (statusObj.device) {
         deviceName.textContent = statusObj.device;
@@ -1308,12 +1440,16 @@
         const tr = document.createElement('tr');
         tr.className = 'edge-row';
         tr.setAttribute('data-row-id', e.id);
-        tr.innerHTML = `
-          <td><code>${e.from}</code></td>
-          <td><strong>${e.event}</strong></td>
-          <td><code>${e.to}</code></td>
-          <td><span class="badge-res WAIT" data-badge-id="${e.id}">WAIT</span></td>
-        `;
+        for (const [tag, value] of [['code', e.from], ['strong', e.event], ['code', e.to]]) {
+          const elem = document.createElement(tag);
+          elem.textContent = value;
+          tr.insertCell().appendChild(elem);
+        }
+        const badge = document.createElement('span');
+        badge.className = 'badge-res WAIT';
+        badge.dataset.badgeId = e.id;
+        badge.textContent = 'WAIT';
+        tr.insertCell().appendChild(badge);
         edgeTbody.appendChild(tr);
       });
     }
@@ -1378,6 +1514,8 @@
         const msg = JSON.parse(ev.data);
         if (msg.type === 'frame') {
           lastFrameSource = msg.source || 'cdp';
+          acceptingTaps = status.running && status.suite === 'nl' && lastFrameSource === 'cdp';
+          liveImg.classList.toggle('interactive', acceptingTaps);
           liveImg.src = `data:${msg.mime || 'image/jpeg'};base64,${msg.data}`;
           liveImg.style.display = 'block';
           phoneEmpty.style.display = 'none';
@@ -1421,11 +1559,7 @@
           target: btn.dataset.target || 'emulate',
           stepDelayMs: Number(speedRange.value),
         };
-        await fetch('/api/run', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
+        await postControl('/api/run', payload);
       });
     });
 

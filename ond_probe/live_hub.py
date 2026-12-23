@@ -20,13 +20,16 @@ import base64
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import time
 from typing import Any, Callable, Coroutine
 
 from PIL import Image
 
 from .adb_bridge import AdbBridge
-from .config import redact_sensitive
+from .config import _redact_obj
+from .replay_recorder import REPLAYS_DIR, list_recent_replays
+from .self_healer import HEALING_DIR, list_recent_healing_reports
 from .session import ActiveSession
 
 
@@ -109,8 +112,7 @@ class LiveTelemetryHub:
         }
         if event_type != "frame":
             # 헌법 III 비식별 마스킹 적용 (이미지 base64 프레임 제외)
-            safe_str = redact_sensitive(json.dumps(payload, ensure_ascii=False))
-            payload = json.loads(safe_str)
+            payload = _redact_obj(payload)
 
         if event_type == "frame":
             self.last_frame = payload
@@ -189,11 +191,10 @@ class LiveTelemetryHub:
 
     async def _stream_cdp_screencast(self, session: ActiveSession) -> None:
         cdp = session.cdp
-        vp = await session.page.evaluate(
-            "() => ({ w: window.innerWidth || 360, h: window.innerHeight || 800 })"
-        )
-        vw = int(vp.get("w") or 360)
-        vh = int(vp.get("h") or 800)
+        # The first navigation can destroy the JS context before streaming starts.
+        vp = session.page.viewport_size or {}
+        vw = int(vp.get("width") or 360)
+        vh = int(vp.get("height") or 800)
 
         def on_frame(params: dict[str, Any]) -> None:
             b64 = params.get("data")
@@ -317,14 +318,77 @@ class LiveTelemetryHub:
             return False, "이미 검증 주행이 진행 중입니다."
         if self._runner_callback is None:
             return False, "실행 콜백이 등록되지 않았습니다."
+        if params.get("suite") == "nl":
+            from .nl_agent import GLOBAL_INTERVENTION_QUEUE
+
+            goal = params.get("goal")
+            if not isinstance(goal, str) or not 1 <= len(goal.strip()) <= 500:
+                raise ValueError("목표는 1~500자로 입력하세요.")
+            if params.get("target", "emulate") != "emulate":
+                raise ValueError("화면 개입은 에뮬레이션에서만 지원합니다.")
+            GLOBAL_INTERVENTION_QUEUE.clear()
+            self.last_frame = None
+            self.last_model = None
         if "stepDelayMs" in params:
             self.step_delay_ms = max(0, min(2500, int(params["stepDelayMs"])))
             self.last_status["stepDelayMs"] = self.step_delay_ms
         self._run_task = asyncio.create_task(self._runner_callback(params))
         return True, "주행을 시작했습니다."
 
+    def intervene(self, data: dict[str, Any]) -> tuple[bool, str]:
+        from .nl_agent import GLOBAL_INTERVENTION_QUEUE as queue
+
+        if (not self._run_task or self._run_task.done() or not self.last_status["running"]
+                or self.last_status["suite"] != "nl" or queue.should_finish()):
+            return False, "진행 중인 자연어 주행이 없습니다."
+        if data.get("kind") == "finish":
+            queue.request_finish()
+            return True, "종료를 요청했습니다."
+        if data.get("kind") != "tap":
+            raise ValueError("알 수 없는 조작입니다.")
+        nx, ny = data.get("nx"), data.get("ny")
+        if not all(type(v) in (int, float) and 0 <= v <= 1 for v in (nx, ny)):
+            raise ValueError("화면 좌표가 올바르지 않습니다.")
+        if not self.last_frame or self.last_frame["source"] != "cdp" or queue.pending_count():
+            return False, "다음 화면이 표시된 후 다시 시도하세요."
+        queue.enqueue_tap(nx, ny)
+        return True, "선택한 위치의 접근성 요소를 확인합니다."
+
 
 LIVE_HUB = LiveTelemetryHub()
+
+
+def _artifact_file(path: str) -> tuple[Path, str] | None:
+    """Serve only generated viewer assets, never arbitrary paths from report metadata."""
+    if re.fullmatch(r"/replays/[A-Za-z0-9_-]+/(?:index\.html|replay\.gif|frames/frame-[0-9]+\.png)", path):
+        root = REPLAYS_DIR
+    elif re.fullmatch(r"/healing/[A-Za-z0-9._-]+-healing\.md", path):
+        root = HEALING_DIR
+    else:
+        return None
+    file = root / path.split("/", 2)[2]
+    if not file.is_file() or file.resolve() != file.absolute():
+        return None
+    types = {".html": "text/html; charset=utf-8", ".gif": "image/gif",
+             ".png": "image/png", ".md": "text/plain; charset=utf-8"}
+    return file, types[file.suffix]
+
+
+def _artifact_index(path: str) -> list[dict[str, Any]]:
+    items = []
+    if path == "/api/replays":
+        for meta in list_recent_replays():
+            url = f"/replays/{meta.get('replayId')}/index.html"
+            if _artifact_file(url):
+                items.append({"url": url, "model": meta.get("modelId"), "time": meta.get("createdAt"),
+                              "detail": meta.get("edgeOrStep")})
+    else:
+        for meta in list_recent_healing_reports():
+            url = f"/healing/{Path(meta['path']).with_suffix('.md').name}"
+            if _artifact_file(url):
+                items.append({"url": url, "model": meta["model_id"], "time": meta["generated_at"],
+                              "detail": f"수정 제안 {meta['proposal_count']}건"})
+    return items
 
 
 class LiveDashboardServer:
@@ -343,6 +407,7 @@ class LiveDashboardServer:
     async def start(self) -> str:
         LIVE_HUB.bind_loop(asyncio.get_running_loop())
         self._server = await asyncio.start_server(self._handle_client, self.host, self.port)
+        self.port = self._server.sockets[0].getsockname()[1]
         return self.url
 
     async def stop(self) -> None:
@@ -366,18 +431,44 @@ class LiveDashboardServer:
             method, raw_path = parts[0].upper(), parts[1]
             path = raw_path.split("?", 1)[0]
 
-            content_length = 0
+            headers = {}
             while True:
                 hline = await asyncio.wait_for(reader.readline(), timeout=5.0)
                 if not hline or hline in (b"\r\n", b"\n"):
                     break
                 hstr = hline.decode("utf-8", errors="replace")
-                if hstr.lower().startswith("content-length:"):
-                    content_length = int(hstr.split(":", 1)[1].strip() or "0")
+                name, _, value = hstr.partition(":")
+                headers[name.lower()] = value.strip()
+
+            host = headers.get("host", "").lower()
+            origin = headers.get("origin")
+            if (host not in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+                    or (origin is not None and origin != f"http://{host}")
+                    or headers.get("sec-fetch-site") in ("cross-site", "same-site")):
+                await self._send_json(writer, 403, {"error": "forbidden"})
+                return
+            content_length = int(headers.get("content-length", "0"))
+            if not 0 <= content_length <= 16384:
+                raise ValueError("요청 크기가 올바르지 않습니다.")
 
             body_bytes = b""
             if content_length > 0:
                 body_bytes = await asyncio.wait_for(reader.readexactly(content_length), timeout=5.0)
+
+            if method == "POST":
+                if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                    raise ValueError("JSON 요청이 필요합니다.")
+                data = json.loads(body_bytes)
+                if not isinstance(data, dict):
+                    raise ValueError("JSON 객체가 필요합니다.")
+            if method == "GET" and path in ("/api/replays", "/api/healing"):
+                await self._send_json(writer, 200, {"items": await asyncio.to_thread(_artifact_index, path)})
+                return
+            if method == "GET" and (artifact := _artifact_file(path)):
+                file, mime = artifact
+                await self._send_bytes(writer, 200, mime, await asyncio.to_thread(file.read_bytes),
+                                       replay=file.suffix == ".html")
+                return
 
             if method == "GET" and path in ("/", "/index.html"):
                 html_bytes = self._html_path.read_bytes()
@@ -396,15 +487,25 @@ class LiveDashboardServer:
                 return
 
             if method == "POST" and path == "/api/speed":
-                data = json.loads(body_bytes.decode("utf-8") or "{}")
                 delay = max(0, min(2500, int(data.get("stepDelayMs", 550))))
                 LIVE_HUB.step_delay_ms = delay
                 LIVE_HUB.emit("status", {"stepDelayMs": delay})
                 await self._send_json(writer, 200, {"ok": True, "stepDelayMs": delay})
                 return
 
+            if method == "POST" and path == "/api/intervene":
+                ok, msg = LIVE_HUB.intervene(data)
+                await self._send_json(writer, 200 if ok else 409, {"ok": ok, "message": msg})
+                return
+
             if method == "POST" and path == "/api/run":
-                data = json.loads(body_bytes.decode("utf-8") or "{}")
+                if data.get("suite") not in ("nl", "models-all", "model", "perf", "os-e2e", "smoke",
+                                             "mr-001", "ui", "track", "explore", "all"):
+                    raise ValueError("지원하지 않는 주행입니다.")
+                if data.get("target", "emulate") not in ("emulate", "adb"):
+                    raise ValueError("지원하지 않는 대상입니다.")
+                if data.get("modelSpec", "001") not in ("001", "002", "003", "004", "005", "006"):
+                    raise ValueError("모델은 001~006 중에서 선택하세요.")
                 ok, msg = LIVE_HUB.trigger_run(data)
                 await self._send_json(writer, 200 if ok else 409, {"ok": ok, "message": msg})
                 return
@@ -416,6 +517,8 @@ class LiveDashboardServer:
             await self._send_json(writer, 404, {"error": "not_found"})
         except (asyncio.CancelledError, ConnectionError, asyncio.TimeoutError):
             pass
+        except (ValueError, TypeError, OverflowError) as exc:
+            await self._send_json(writer, 400, {"ok": False, "message": str(exc)})
         except Exception:  # noqa: BLE001
             pass
         finally:
@@ -426,13 +529,18 @@ class LiveDashboardServer:
 
     @staticmethod
     async def _send_bytes(
-        writer: asyncio.StreamWriter, status: int, content_type: str, body: bytes
+        writer: asyncio.StreamWriter, status: int, content_type: str, body: bytes, *, replay: bool = False
     ) -> None:
-        reason = {200: "OK", 404: "Not Found", 409: "Conflict"}.get(status, "OK")
+        reason = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 409: "Conflict"}[status]
+        # Keep the replay scrubber functional while isolating it from dashboard APIs.
+        policy = "connect-src 'none'; form-action 'none'; " if replay else ""
         hdr = (
             f"HTTP/1.1 {status} {reason}\r\n"
             f"Content-Type: {content_type}\r\n"
             f"Content-Length: {len(body)}\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            f"Content-Security-Policy: {policy}default-src 'self'; img-src 'self' data:; "
+            "script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'\r\n"
             "Cache-Control: no-store\r\n"
             "Connection: close\r\n\r\n"
         ).encode("utf-8")

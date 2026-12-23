@@ -26,6 +26,29 @@
 
 ## 2. 실행 명령어
 
+### 자연어로 경로를 만들고 재실행하기
+
+로컬 테스트 DB와 앱을 4절에 따라 준비합니다. Python 환경에는 Playwright, Chrome, Pillow가 필요합니다.
+
+```powershell
+python probe.py nl "비로그인으로 112 시트 열어봐" --save-model reports/my-112.json
+python probe.py model reports/my-112.json
+python probe.py live --autostart none
+```
+
+- `nl`은 목표를 단계로 나누고 접근성 트리에서 역할과 이름이 맞는 요소를 찾습니다. 위 예시는 모의 경보 `/alerts/1`의 안전 안내가 열렸는지 확인합니다. 실제 전화는 걸지 않습니다.
+- 목표를 달성하고 전이가 하나 이상이며 린트를 통과하면 새 모델을 저장합니다. 기본 경로는 `models/nl-날짜-시간-마이크로초.json`입니다. 기존 파일은 덮어쓰지 않습니다. 미완료 시 종료 코드 1과 리플레이를 남깁니다. 저장 후 `model`로 별도 재실행해 결과를 확인하세요.
+- [대시보드](http://127.0.0.1:7700)에서 **목표 실행**을 누르면 모바일 Chrome 에뮬레이션으로 주행합니다. 자동 동작 후 최대 30초 동안 단말 화면에서 ‘닫기’ 같은 요소를 클릭해 추가 동작을 기록할 수 있습니다. 클릭 위치를 접근성 요소로 변환하므로 모호한 선택은 건너뜁니다. **주행 종료**로 대기를 끝냅니다.
+- 기본 동작은 로컬 규칙 기반입니다. `OND_PROBE_LLM_API_KEY`와 `OND_PROBE_LLM_BASE_URL`을 모두 설정하면 목표와 접근성 후보 등 일부 텍스트가 지정한 서버에 전송될 수 있습니다. 테스트 데이터로만 실행하세요.
+
+### 실패 화면과 수정 제안 확인하기
+
+1. `model` 또는 `models-all`의 실패는 대시보드 **실패 리플레이 · 수정 제안**과 `reports/latest-report.md`에서 확인합니다. 최근 최대 16장의 단계별 화면, 탭 위치, 실패 시점의 접근성 트리와 로그가 `reports/replays/`에 저장됩니다. HTML 뷰어와 GIF를 열 수 있습니다.
+2. 접근성 요소를 찾지 못하면 `reports/healing/`에서 후보와 변경 내역을 확인합니다. 적용 가능한 제안이 있으면 별도 `*-healed.json`이 생깁니다. 같은 버튼을 가리키는지 검토한 후 `python probe.py model reports/healing/<파일명>.json`으로 재실행합니다. 원본과 최초 실패 판정은 유지됩니다.
+3. 텍스트 마스킹은 화면 픽셀을 가리지 않습니다. 캡처, 리플레이, 생성 모델을 공유하기 전에 개인정보를 확인하세요.
+
+테스트는 `python -m unittest discover -s tests -v`로 실행합니다.
+
 ### A. Tier 1 — 상시 빠른 검증 (`--target emulate`, 백그라운드 ADB 없음)
 
 ```powershell

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .config import REPORTS_DIR, SEVERITY_ORDER, Finding, redact_sensitive
+from .config import REPORTS_DIR, SEVERITY_ORDER, Finding, _redact_obj
 
 
 def save_report(
@@ -32,10 +32,10 @@ def save_report(
 
     payload = {
         "generated_at": now.isoformat(timespec="seconds"),
-        "meta": meta,
+        "meta": _redact_obj(meta),
         "summary": counts,
         "findings": [f.to_safe_dict() for f in sorted_findings],
-        "metrics": json.loads(redact_sensitive(json.dumps(metrics, ensure_ascii=False))),
+        "metrics": _redact_obj(metrics),
     }
 
     json_latest = out_dir / "latest-report.json"
@@ -193,6 +193,42 @@ def _render_markdown(payload: dict[str, Any], *, mermaid_graph: str = "") -> str
                     f"**`{item.get('passedTransitions')}/{item.get('totalTransitions')}`** | "
                     f"{rc.get('FAIL', 0)} | {rc.get('ERROR', 0)} | {rc.get('BLOCKED', 0)} |"
                 )
+            lines.append("")
+
+        diagnostics = list(metrics.get("mbt_models_all", []))
+        if "mbt_model" in metrics:
+            diagnostics.append(metrics["mbt_model"])
+        if "nl_agent" in metrics:
+            nl = metrics["nl_agent"]
+            diagnostics.append(nl)
+            lines.extend([
+                "### 자연어 주행", "",
+                f"- 목표 `{nl['goal']}`",
+                f"- 달성 {nl['milestonesDone']}/{nl['milestonesTotal']} · 자동 {nl['agentSteps']}회 · 사람 {nl['humanSteps']}회",
+                f"- 저장 모델 `{nl.get('savedModelPath') or '없음'}`", "",
+            ])
+            for step in nl["steps"]:
+                lines.append(f"- {step['actor']} · `{step['action']}`")
+            lines.append("")
+        for run in diagnostics:
+            healing = run.get("healing")
+            if not (run.get("replays") or healing or run.get("diagnosticErrors")):
+                continue
+            lines.extend([f"### 실패 분석 · `{run['modelId']}`", ""])
+            for replay in run.get("replays", []):
+                lines.append(
+                    f"- `{replay.get('edgeOrStep', 'nl')}` · {replay['frameCount']}프레임 · "
+                    f"[리플레이]({replay['htmlRelPath']}) · [GIF]({replay['gifRelPath']})"
+                )
+            if healing:
+                lines.append(
+                    f"- [수정 제안 {healing['proposalCount']}건]({healing['mdRelPath']}) · "
+                    f"[JSON]({healing['jsonRelPath']})"
+                )
+                if healing.get("healedRelPath"):
+                    lines.append(f"- [검토용 모델]({healing['healedRelPath']}) · {healing['appliedCount']}건 반영, 재실행 전")
+            for error in run.get("diagnosticErrors", []):
+                lines.append(f"- 진단 자료 생성 오류 · `{error}`")
             lines.append("")
 
         if "mr001_reproduction" in metrics:

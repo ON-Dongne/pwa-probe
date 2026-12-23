@@ -10,6 +10,8 @@ ON동네 PWA 2-Tier 하이브리드(CDP + Stateless ADB / Headless Emulator) 진
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
+from pathlib import Path
 import asyncio
 import json
 import sys
@@ -218,6 +220,43 @@ def _resolve_model_path(spec: str) -> Any:
     raise FileNotFoundError(f"상태 머신 모델 파일을 찾을 수 없습니다: {spec} (사용 가능 별칭: {list(MODEL_ALIASES.keys())})")
 
 
+async def _run_goal(session, args: argparse.Namespace) -> tuple[list[Finding], dict[str, Any]]:
+    from ond_probe.nl_agent import NaturalLanguageAgentRunner
+    from ond_probe.replay_recorder import FailureReplayRecorder
+
+    recorder = FailureReplayRecorder()
+    path = args.save_model or PROBE_ROOT / "models" / f"nl-{datetime.now():%Y%m%d-%H%M%S-%f}.json"
+    result = await NaturalLanguageAgentRunner(session, recorder=recorder).run(
+        args.goal, max_steps=args.max_steps, interactive_wait_sec=30 if LIVE_HUB.enabled else 0,
+        save_model_path=path,
+    )
+    result.pop("model")
+    findings = []
+    if result["savedModelPath"]:
+        message = f"모델 저장 완료: {path}"
+    else:
+        message = "목표 미완료 또는 재생 가능한 전이 없음"
+        if result["lintErrors"]:
+            message = "생성 모델 린트 실패"
+        findings.append(Finding("NL-INCOMPLETE", "MBT", "HIGH", session.page.url, message, result["goal"]))
+        try:
+            replay = await recorder.save_failure_bundle(
+                session, model_id=result["modelId"], edge_or_step="nl", error_detail=message, findings=findings,
+            )
+            result["replays"] = [{key: replay[key] for key in ("htmlRelPath", "gifRelPath", "frameCount")}]
+            if LIVE_HUB.enabled:
+                LIVE_HUB.emit("replay", result["replays"][0])
+        except Exception as exc:
+            result["diagnosticErrors"] = [str(exc)]
+    summary = (f"목표 {result['milestonesDone']}/{result['milestonesTotal']} · "
+               f"자동 {result['agentSteps']}회 · 사람 {result['humanSteps']}회 · {message}")
+    print(summary)
+    if LIVE_HUB.enabled:
+        LIVE_HUB.log("NL", summary, level="fail" if findings else "info")
+        LIVE_HUB.emit("status", {"passed": int(not findings), "failed": int(bool(findings)), "total": 1})
+    return findings, result
+
+
 async def _run_suites(args: argparse.Namespace) -> int:
     suite = args.command
     server_mode = "preview" if getattr(args, "preview", False) else "dev"
@@ -291,6 +330,10 @@ async def _run_suites(args: argparse.Namespace) -> int:
                 )
                 LIVE_HUB.emit("status", {"device": dev_label})
                 await LIVE_HUB.start_session_stream(session)
+
+            if suite == "nl":
+                findings, all_metrics["nl_agent"] = await _run_goal(session, args)
+                all_findings.extend(findings)
 
             if suite == "smoke":
                 print("[Stage 0: Smoke] 현재 활성 라우트 생존성, 런타임 예외, 360px 넘침/가림 빠른 점검 중...")
@@ -457,6 +500,8 @@ async def _run_suites(args: argparse.Namespace) -> int:
         print(f"\n- Markdown 리포트: {md_path}")
         print(f"- JSON 리포트    : {json_path}")
 
+    if suite == "nl" and final_findings:
+        return 1
     return 1 if any(f.severity == "CRITICAL" for f in final_findings) and args.fail_on_critical else 0
 
 
@@ -470,13 +515,18 @@ async def _cmd_live(args: argparse.Namespace) -> int:
     dash_url = await server.start()
     print(f"[OK] ON동네 Nebula + CAKE 실시간 관제 대시보드 가동: {dash_url}")
 
+    run_exit_code = 0
+
     async def _on_web_trigger(params: dict[str, Any]) -> None:
+        nonlocal run_exit_code
         suite_name = str(params.get("suite") or "models-all")
         target_mode = str(params.get("target") or "emulate")
         model_spec = str(params.get("modelSpec") or "001")
         use_auto_emu = target_mode == "adb" and not args.serial
         run_ns = argparse.Namespace(
             command=suite_name,
+            goal=params.get("goal", ""),
+            save_model=None,
             model_spec=model_spec,
             url=args.url,
             target=target_mode,
@@ -495,8 +545,9 @@ async def _cmd_live(args: argparse.Namespace) -> int:
             fail_on_critical=False,
         )
         try:
-            await _run_suites(run_ns)
+            run_exit_code = await _run_suites(run_ns)
         except Exception as exc:  # noqa: BLE001
+            run_exit_code = 1
             LIVE_HUB.log("ERROR", f"실행 중 오류 발생: {exc}", level="fail")
             LIVE_HUB.emit("status", {"running": False})
 
@@ -523,7 +574,7 @@ async def _cmd_live(args: argparse.Namespace) -> int:
             )
         else:
             LIVE_HUB.trigger_run(
-                {"suite": args.autostart, "target": args.target, "stepDelayMs": LIVE_HUB.step_delay_ms}
+                {"suite": args.autostart, "goal": args.goal, "target": args.target, "stepDelayMs": LIVE_HUB.step_delay_ms}
             )
 
     if args.exit_after_autostart:
@@ -531,7 +582,7 @@ async def _cmd_live(args: argparse.Namespace) -> int:
             await asyncio.sleep(0.5)
         await asyncio.sleep(1.0)
         await server.stop()
-        return 0
+        return run_exit_code
 
     print("[*] 브라우저에서 실시간 화면 스트림, 터치 파동, 상태 머신 점등을 확인하고 상단 버튼으로 재실행할 수 있습니다. (종료: Ctrl+C)")
     try:
@@ -604,18 +655,23 @@ def build_parser() -> argparse.ArgumentParser:
     ax_d.add_argument("--route", default="/", help="덤프할 화면 경로 (기본: /)")
     ax_d.add_argument("--interactive-only", action="store_true", help="조작 가능한 컨트롤 노드만 출력")
 
-    mod_p = sub.add_parser("model", parents=[common], help="[CAKE] CSS 셀렉터 0% 선언형 JSON 상태 머신(MBT) 엣지 커버리지 실행")
+    mod_p = sub.add_parser("model", parents=[common], help="[CAKE] CSS 셀렉터 0%% 선언형 JSON 상태 머신(MBT) 엣지 커버리지 실행")
     mod_p.add_argument("model_spec", nargs="?", default="001", help="모델 별칭(001~006) 또는 models/*.json 경로")
 
     sub.add_parser("models-all", parents=[common], help="[CAKE 전 명세] 001~006 선언형 상태 머신 전체 순차 실행 및 통합 리포트")
 
+    nl = sub.add_parser("nl", parents=[common], help="자연어 목표를 실행하고 성공 경로를 MBT 모델로 저장")
+    nl.add_argument("goal", help="예: 비로그인으로 112 시트 열어봐")
+    nl.add_argument("--save-model", type=Path, help="새 모델 파일 경로 (기본 models/nl-일시.json)")
+
     live_p = sub.add_parser("live", parents=[common], help="[Nebula + CAKE] 실시간 단말 화면 스트리밍 + 터치 파동 + 상태 머신 점등 웹 관제 대시보드")
+    live_p.add_argument("--goal", default="", help="--autostart nl 실행 목표")
     live_p.add_argument("--live-port", type=int, default=7700, help="관제 대시보드 웹 포트 (기본: 7700)")
     live_p.add_argument("--step-delay", type=int, default=550, help="눈으로 따라가기 좋은 전이 간 관전 딜레이 ms (기본: 550)")
     live_p.add_argument(
         "--autostart",
         default="models-all",
-        help="대시보드 오픈 직후 자동 시작할 스위트 (models-all, 001~006, os-e2e, none; 기본: models-all)",
+        help="대시보드 오픈 직후 자동 시작할 스위트 (models-all, 001~006, nl, os-e2e, none; 기본: models-all)",
     )
     live_p.add_argument("--no-open", action="store_true", help="브라우저 창 자동 오픈 생략")
     live_p.add_argument("--exit-after-autostart", action="store_true", help="자동 주행 1회 완료 후 서버 종료")
@@ -635,6 +691,13 @@ def main() -> int:
     _configure_utf8_stdout()
     parser = build_parser()
     args = parser.parse_args()
+    if args.command == "nl" or getattr(args, "autostart", None) == "nl":
+        if args.command == "live" and (args.target != "emulate" or args.auto_emulator):
+            parser.error("대시보드 자연어 주행은 --target emulate에서 지원합니다.")
+        if not 1 <= len(args.goal.strip()) <= 500 or args.max_steps < 1:
+            parser.error("1~500자 목표와 양수인 --max-steps가 필요합니다.")
+        if getattr(args, "save_model", None) and args.save_model.exists():
+            parser.error(f"이미 존재하는 모델 경로입니다. {args.save_model}")
     if args.command == "doctor":
         return cmd_doctor(args)
     if args.command == "emulator-up":

@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 import json
 from pathlib import Path
@@ -19,6 +20,8 @@ from typing import Any
 from .android_uiauto import AndroidUIAutomator
 from .ax_engine import KNOWN_AX_ROLES, PureAXEngine, canon_role
 from .config import ARTIFACT_DIR, REPORTS_DIR, Finding
+from .replay_recorder import FailureReplayRecorder
+from .self_healer import FailureContext, SelfHealingAnalyzer
 from .session import ActiveSession
 
 # 헌법 III 준수: 모델 JSON에 원좌표를 직접 적지 않고 프리셋 이름으로만 참조
@@ -153,6 +156,48 @@ class DeclarativeMBTRunner:
         self.active_route_patterns: list[str] = []
         self.disposable_alert_id: int | None = None
         self.vitals_samples: list[dict[str, Any]] = []
+        self.recorder = FailureReplayRecorder()
+        self._failures: list[FailureContext] = []
+        self._replays: list[dict[str, Any]] = []
+        self._diagnostic_errors: list[str] = []
+
+    async def _record_failure(self, model_id: str, label: str, findings: list[Finding]) -> None:
+        from .live_hub import LIVE_HUB
+
+        real = [f for f in findings if not f.id.startswith("MBT-PENDING-")]
+        if not real:
+            return
+        try:
+            snapshot = await self.ax.dump_pretty()
+        except Exception as exc:
+            self._diagnostic_errors.append(f"AX snapshot: {type(exc).__name__}")
+            snapshot = []
+        missing = [f for f in real if f.evidence.get("failedQuery")]
+        replay_id = ""
+        try:
+            meta = await self.recorder.save_failure_bundle(
+                self.session, model_id=model_id, edge_or_step=label,
+                failed_query=missing[0].evidence["failedQuery"] if missing else None,
+                error_detail=real[0].detail, findings=real, ax_snapshot=snapshot,
+            )
+            replay_id = meta["replayId"]
+            entry = {key: meta[key] for key in (
+                "replayId", "edgeOrStep", "htmlRelPath", "gifRelPath", "htmlUrl", "gifUrl", "frameCount"
+            )}
+            self._replays.append(entry)
+            for finding in real:
+                finding.evidence["replayId"] = replay_id
+            if LIVE_HUB.enabled:
+                LIVE_HUB.emit("replay", entry)
+        except Exception as exc:
+            self._diagnostic_errors.append(f"Replay: {type(exc).__name__}")
+        for finding in missing:
+            info = finding.evidence
+            self._failures.append(FailureContext(
+                where=info["where"], state_name=info["state"], event_name=info.get("event"),
+                failed_query=info["failedQuery"], error_detail=finding.detail,
+                route=self.session.page.url.split("?", 1)[0], ax_snapshot=snapshot, replay_id=replay_id,
+            ))
 
     async def _clear_custom_routes(self) -> None:
         while self.active_route_patterns:
@@ -253,6 +298,8 @@ class DeclarativeMBTRunner:
                         title=f"[상태 `{state_name}`] 필수 접근성 노드 미검출: `{q.get('role')}` (`{q.get('name') or q.get('name_contains') or q.get('name_regex')}`)",
                         detail=f"CDP Accessibility Tree에서 요구된 노드 조건 {q}를 만족하는 요소를 찾지 못했습니다.",
                         spec_ref=rule_ref,
+                        evidence={"where": f"states.{state_name}.required_ax[{idx - 1}]",
+                                  "state": state_name, "failedQuery": q},
                         suggestion="요소가 화면에 렌더링되었는지, 그리고 시맨틱 역할(role)과 접근성 이름(aria-label/텍스트)이 부여되었는지 확인하세요.",
                     )
                 )
@@ -501,13 +548,20 @@ class DeclarativeMBTRunner:
 
         if atype == "ax_click":
             try:
-                await self.ax.click(action)
+                tap = await self.ax.click(action)
             except LookupError:
                 fb = action.get("fallback_ax")
                 if isinstance(fb, dict):
-                    await self.ax.click(fb)
+                    tap = await self.ax.click(fb)
                 else:
                     raise
+            if tap and "box" in tap:
+                box = tap["box"]
+                self.recorder.record_tap({
+                    "role": tap["role"], "name": tap["name"], "x": box["cx"], "y": box["cy"],
+                    "box": {"left": box["cx"] - box["width"] / 2, "top": box["cy"] - box["height"] / 2,
+                            "width": box["width"], "height": box["height"]},
+                })
             await page.wait_for_timeout(int(action.get("wait_ms", 300)))
 
         elif atype == "navigate":
@@ -853,8 +907,13 @@ class DeclarativeMBTRunner:
             await self._execute_action(action)
         except Exception as exc:  # noqa: BLE001
             await self._restore_online()
+            evidence = {}
+            if type(exc) is LookupError and action.get("type", "ax_click") == "ax_click":
+                evidence = {"where": f"states.{src}.on.{ev_name}.action", "state": src,
+                            "event": ev_name, "failedQuery": action}
             return "ERROR", [
                 Finding(
+                    evidence=evidence,
                     id=f"MBT-TRANSITION-FAIL-{src}-{ev_name}",
                     category="MBT",
                     severity=tr.get("severity", "HIGH"),
@@ -903,6 +962,10 @@ class DeclarativeMBTRunner:
         initial = str(model["initial"])
         edges = model_edges(model)
         self.vitals_samples = []
+        self.recorder.clear()
+        self._failures = []
+        self._replays = []
+        self._diagnostic_errors = []
 
         from .live_hub import LIVE_HUB
 
@@ -984,6 +1047,7 @@ class DeclarativeMBTRunner:
                     if initial not in verified_states:
                         init_findings = await self._verify_state(model_id, initial, states[initial])
                         findings.extend(init_findings)
+                        await self._record_failure(model_id, initial, init_findings)
                         verified_states.add(initial)
                         if LIVE_HUB.enabled:
                             LIVE_HUB.emit(
@@ -1013,10 +1077,16 @@ class DeclarativeMBTRunner:
                         )
                         if is_target:
                             LIVE_HUB.log("TRANSITION", f"{step[0]} --({step[1]})--> {step[2]}")
+                    try:
+                        await self.recorder.capture_step_frame(self.session, edge_id)
+                    except Exception as exc:
+                        self._diagnostic_errors.append(f"Frame: {type(exc).__name__}")
                     status, step_findings, reached = await self._take_edge(
                         model_id, step, states, full_verify=is_target
                     )
                     findings.extend(step_findings)
+                    if status in ("FAIL", "ERROR"):
+                        await self._record_failure(model_id, edge_id, step_findings)
                     if is_target:
                         results[step] = status
                         if reached:
@@ -1107,8 +1177,19 @@ class DeclarativeMBTRunner:
             "peakDomNodes": max((s["domNodes"] for s in self.vitals_samples), default=0),
             "maxOverflowPx": max((s["overflowPx"] for s in self.vitals_samples), default=0.0),
         }
+        healing = None
+        if self._failures:
+            try:
+                healing = await asyncio.to_thread(SelfHealingAnalyzer().save_review_copy, model, self._failures)
+                if LIVE_HUB.enabled:
+                    LIVE_HUB.emit("healing", healing)
+            except Exception as exc:
+                self._diagnostic_errors.append(f"Healing: {type(exc).__name__}")
         metrics = {
             "mbt_model": {
+                "replays": self._replays,
+                "healing": healing,
+                "diagnosticErrors": self._diagnostic_errors,
                 "modelId": model_id,
                 "title": model.get("title", ""),
                 "totalStates": len(states),
